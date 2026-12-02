@@ -641,10 +641,11 @@ table.lineas .x{background:none;border:0;color:var(--rojo);font-size:17px;cursor
 <!-- Diálogo: editar producto -->
 <dialog id="dEdProd" class="dlg medio" aria-labelledby="epTit">
   <form id="fEdProd">
-    <div class="dlg-cab"><h2 id="epTit">Editar producto</h2><div class="acc"><button type="submit" class="btn">Guardar</button><button type="button" class="btn peligro" id="epBorrar">Eliminar producto</button><button type="button" class="btn sec" id="epCerrar">Cancelar</button></div></div>
+    <div class="dlg-cab"><h2 id="epTit">Editar material</h2><div class="acc"><button type="submit" class="btn">Guardar</button><button type="button" class="btn peligro" id="epBorrar">Eliminar producto</button><button type="button" class="btn sec" id="epCerrar">Cancelar</button></div></div>
     <div class="dlg-cuerpo">
       <div class="g2">
-        <label class="s2">Nombre<input id="epNombre" required maxlength="150"></label>
+        <label>Código<input id="epCodigo" required maxlength="20" placeholder="Ej.: P00353"></label>
+        <label>Nombre<input id="epNombre" required maxlength="150"></label>
         <label>Unidad<select id="epUnidad"></select></label>
         <label>Categoría<input id="epCat" maxlength="60"></label>
       </div>
@@ -769,6 +770,6 @@ table.lineas .x{background:none;border:0;color:var(--rojo);font-size:17px;cursor
 <datalist id="dlCargos"></datalist>
 <div id="toast" role="status" aria-live="polite"></div>
 
-<script type="module" src="app.js?v=2026.11.24f"></script>
+<script type="module" src="app.js?v=2026.12.02a"></script>
 </body>
 </html>

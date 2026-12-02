@@ -11,7 +11,7 @@ const DOMINIO = '@erp-socorro.example.com'; // los usuarios solo escriben su nom
 const SHEET_UNIFORMES = '1VG8CztNg3nO1oB1tIUCTnVIEm0_qPuwUVl7hoVF9WWA';
 const IGV = 0.18;
 const MODELO_IA = 'gemini-3.8-flash'; // modelo vigente de Google Gemini
-const VERSION = '2026.11.24f'; // cambiarla también en index.html (app.js?v=...) para que los navegadores no usen la copia vieja
+const VERSION = '2026.12.02a'; // cambiarla también en index.html (app.js?v=...) para que los navegadores no usen la copia vieja
 const MODELOS_RETIRADOS = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash', 'gemini-2.0-flash-lite', 'gemini-1.5-flash'];
 const ROLES = ['ADMIN', 'LOGISTICA', 'COMPRAS', 'ALMACEN', 'RRHH', 'GERENCIA', 'CONSULTA'];
 // El rol LOGISTICA se guarda con ese nombre (usuarios y reglas ya creados), pero se muestra como ADMINISTRACION
@@ -1076,7 +1076,7 @@ function pintarDetKardex() {
     <div class="tk-bar">
       <div class="seg" role="group" aria-label="Tipo de movimiento">${[['', 'Todos'], ['E', 'Entradas'], ['S', 'Salidas']].map(([v, t]) => `<button type="button" data-tipo="${v}" class="${KF.tipo === v ? 'act' : ''}">${t}</button>`).join('')}</div>
       <span class="nota">${KF.per ? esc(nombreMes(KF.per)) + ': ' : ''}entraron <b style="color:var(--ok)">${nq(totE)}</b> · salieron <b style="color:var(--rojo)">${nq(totS)}</b> ${u}</span>
-      <div class="acc"><button class="btn sec chico" type="button" id="kCsvMov">Exportar</button></div>
+      <div class="acc">${YO.rol === 'ADMIN' ? '<button class="btn sec chico" type="button" id="kEdProd" title="Cambiar código, nombre, unidad o categoría">✎ Editar código / nombre</button>' : ''}<button class="btn sec chico" type="button" id="kCsvMov">Exportar</button></div>
     </div>
     <div class="tabla"><table class="tk-tab">
       <thead><tr><th rowspan="2">Fecha</th><th rowspan="2">Documento / Descripción</th><th rowspan="2">Proveedor / destino</th><th colspan="5" class="tk-grupo">UNIDADES</th><th colspan="2" class="tk-grupo">VALORES (S/)</th>${adm ? '<th rowspan="2"></th>' : ''}</tr>
@@ -1092,6 +1092,7 @@ function pintarDetKardex() {
         ${adm ? `<td class="tk-acc"><button type="button" class="tk-ic" data-ed="${esc(m.id)}" title="Editar movimiento" aria-label="Editar movimiento">✎</button><button type="button" class="tk-ic peligro" data-del="${esc(m.id)}" title="Eliminar movimiento" aria-label="Eliminar movimiento">×</button></td>` : ''}</tr>`).join('') : `<tr><td colspan="${adm ? 11 : 10}" class="vacio">Sin movimientos${KF.per || KF.tipo ? ' con este filtro' : ''}.</td></tr>`}</tbody>
       ${enPer.length ? `<tfoot><tr><td colspan="5"><b>Totales${KF.per ? ' del periodo' : ''}</b></td><td class="num tk-ent"><b>${nq(totE)}</b></td><td class="num tk-sal"><b>${nq(totS)}</b></td><td class="num"><b>${nq(cierre.saldoCant)}</b></td><td></td><td class="num"><b>${n2(cierre.saldoValor)}</b></td>${adm ? '<td></td>' : ''}</tr></tfoot>` : ''}
     </table></div></div>`;
+  if ($('kEdProd')) $('kEdProd').addEventListener('click', () => abrirEdProd(p));
   $('kCsvMov').addEventListener('click', () => descargarCSV(`kardex_${p.codigo}${KF.per ? '_' + KF.per : ''}.csv`, filasKardex(vis.map(f => f.m))));
   $('kPer').addEventListener('change', e => { KF.per = e.target.value; pintarDetKardex(); });
   $('kDet').querySelectorAll('[data-tipo]').forEach(b => b.addEventListener('click', () => { KF.tipo = b.dataset.tipo; pintarDetKardex(); }));
@@ -1170,7 +1171,7 @@ $('fEdMov').addEventListener('submit', async e => {
 });
 /* Editar o eliminar un producto (solo administrador) */
 function abrirEdProd(p) {
-  $('epNombre').value = p.nombre; $('epCat').value = p.categoria || ''; $('epMsg').textContent = '';
+  $('epCodigo').value = p.codigo; $('epNombre').value = p.nombre; $('epCat').value = p.categoria || ''; $('epMsg').textContent = '';
   opciones($('epUnidad'), LISTAS.unidades, p.unidad);
   $('dEdProd').showModal();
 }
@@ -1178,13 +1179,23 @@ $('epCerrar').addEventListener('click', () => $('dEdProd').close());
 $('fEdProd').addEventListener('submit', async e => {
   e.preventDefault();
   const nombre = limpio($('epNombre').value).toUpperCase(); if (!nombre) return $('epMsg').textContent = 'Falta el nombre.';
+  const codigo = limpio($('epCodigo').value).toUpperCase().replace(/\s+/g, ''); if (!codigo) return $('epMsg').textContent = 'Falta el código.';
   const otro = [...PRODUCTOS.values()].find(x => x.id !== kSel && norm(x.nombre) === norm(nombre));
   if (otro) return $('epMsg').textContent = `Ya existe otro producto con ese nombre (${otro.codigo}).`;
+  const otroCod = [...PRODUCTOS.values()].find(x => x.id !== kSel && norm(x.codigo) === norm(codigo));
+  if (otroCod) return $('epMsg').textContent = `El código ${codigo} ya lo usa ${otroCod.nombre}.`;
+  const antes = PRODUCTOS.get(kSel);
   const b = e.submitter; ocupado(b, true, 'Guardando…');
   try {
-    await updateDoc(doc(db, 'productos', kSel), { nombre, nombreN: norm(nombre), unidad: $('epUnidad').value, categoria: limpio($('epCat').value).toUpperCase(), actMs: Date.now() });
-    Object.assign(PRODUCTOS.get(kSel), { nombre, unidad: $('epUnidad').value });
-    await recalcularProducto(kSel);
+    await updateDoc(doc(db, 'productos', kSel), { codigo, nombre, nombreN: norm(nombre), unidad: $('epUnidad').value, categoria: limpio($('epCat').value).toUpperCase(), actMs: Date.now() });
+    const cambioCod = antes && antes.codigo !== codigo, cambioNom = antes && antes.nombre !== nombre;
+    Object.assign(PRODUCTOS.get(kSel), { codigo, nombre, unidad: $('epUnidad').value, categoria: limpio($('epCat').value).toUpperCase() });
+    await recalcularProducto(kSel); // también pone el nuevo código y nombre en todos sus movimientos
+    if (cambioCod || cambioNom) { // y en las líneas de las facturas de compra
+      const cs = await getDocs(query(collection(db, 'comprobantes'), where('clase', '==', 'COMPRA')));
+      for (const c of cs.docs) { const lin = c.data().lineas || []; if (lin.some(l => l.prodId === kSel)) await updateDoc(c.ref, { lineas: lin.map(l => l.prodId === kSel ? { ...l, codigo, desc: nombre } : l) }); }
+    }
+    sincronizarCatalogo(); pintarKardex();
     $('dEdProd').close(); toast('Producto actualizado.');
   } catch (err) { $('epMsg').textContent = errorTexto(err); }
   ocupado(b, false);
