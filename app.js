@@ -11,7 +11,7 @@ const DOMINIO = '@erp-socorro.example.com'; // los usuarios solo escriben su nom
 const SHEET_UNIFORMES = '1VG8CztNg3nO1oB1tIUCTnVIEm0_qPuwUVl7hoVF9WWA';
 const IGV = 0.18;
 const MODELO_IA = 'gemini-3.8-flash'; // modelo vigente de Google Gemini
-const VERSION = '2026.12.02a'; // cambiarla también en index.html (app.js?v=...) para que los navegadores no usen la copia vieja
+const VERSION = '2026.12.03a'; // cambiarla también en index.html (app.js?v=...) para que los navegadores no usen la copia vieja
 const MODELOS_RETIRADOS = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash', 'gemini-2.0-flash-lite', 'gemini-1.5-flash'];
 const ROLES = ['ADMIN', 'LOGISTICA', 'COMPRAS', 'ALMACEN', 'RRHH', 'GERENCIA', 'CONSULTA'];
 // El rol LOGISTICA se guarda con ese nombre (usuarios y reglas ya creados), pero se muestra como ADMINISTRACION
@@ -1245,7 +1245,30 @@ function filasKardex(movs) {
 $('kCsvProd').addEventListener('click', () => descargarCSV('productos_kardex.csv', [['Código', 'Producto', 'Unidad', 'Stock', 'Costo promedio', 'Valor', 'Último movimiento']].concat([...PRODUCTOS.values()].sort((a, b) => a.codigo.localeCompare(b.codigo)).map(p => [p.codigo, p.nombre, p.unidad, String(p.stock).replace('.', ','), numCSV(p.cProm), numCSV(p.valor), fmtF(p.ultMov)]))));
 $('kCsvTodo').addEventListener('click', async e => {
   const b = e.currentTarget; ocupado(b, true, 'Preparando…');
-  try { const s = await getDocs(collection(db, 'movimientos')); const m = s.docs.map(d => d.data()).sort((a, b2) => a.codigo.localeCompare(b2.codigo) || (a.fecha || '').localeCompare(b2.fecha || '') || a.ms - b2.ms); descargarCSV('kardex_completo.csv', filasKardex(m)); }
+  const desde = $('kDesde').value, hasta = $('kHasta').value;
+  if (desde && hasta && desde > hasta) { ocupado(b, false); return toast('La fecha “Desde” no puede ser mayor que “Hasta”.', true); }
+  try {
+    const s = await getDocs(collection(db, 'movimientos'));
+    const todos = s.docs.map(d => d.data()).sort((a, b2) => (a.codigo || '').localeCompare(b2.codigo || '') || (a.fecha || '').localeCompare(b2.fecha || '') || (a.ms || 0) - (b2.ms || 0));
+    const enRango = m => (!desde || (m.fecha || '') >= desde) && (!hasta || (m.fecha || '') <= hasta);
+    const filas = filasKardex([]);
+    // por material: saldo con el que empieza el periodo y luego sus movimientos del periodo
+    const porProd = new Map(); todos.forEach(m => { if (!porProd.has(m.productoId)) porProd.set(m.productoId, []); porProd.get(m.productoId).push(m); });
+    let n = 0;
+    for (const ms of porProd.values()) {
+      const dentro = ms.filter(enRango), antes = desde ? ms.filter(m => (m.fecha || '') < desde) : [];
+      const ant = antes[antes.length - 1];
+      if (!dentro.length && !(ant && ant.saldoCant > 1e-9)) continue; // sin movimientos ni saldo en el periodo
+      if (desde) {
+        const m0 = ms[0];
+        filas.push([m0.codigo, m0.producto, m0.unidad, fmtF(desde), 'SALDO ANTERIOR', '', `Saldo al ${fmtF(desde)}`, '', '', '', '', String(ant ? ant.saldoCant : 0).replace('.', ','), numCSV(ant ? ant.cProm : 0), '', numCSV(ant ? ant.cProm : 0), numCSV(ant ? ant.saldoValor : 0), '', '', '']);
+      }
+      filasKardex(dentro).slice(1).forEach(f => filas.push(f)); n += dentro.length;
+    }
+    const nombre = desde || hasta ? `kardex_${desde || 'inicio'}_a_${hasta || hoyISO()}.csv` : 'kardex_completo.csv';
+    descargarCSV(nombre, filas);
+    toast(`Kardex exportado: ${n} movimientos${desde || hasta ? ` del ${desde ? fmtF(desde) : 'inicio'} al ${fmtF(hasta || hoyISO())}` : ''}.`);
+  }
   catch (err) { toast(errorTexto(err), true); }
   ocupado(b, false);
 });

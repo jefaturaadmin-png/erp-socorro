@@ -157,6 +157,9 @@ tr.anulado td:last-child{text-decoration:none}
 .bp .stk{color:var(--ok);font-size:12px;white-space:nowrap}.bp .stk.cero{color:var(--rojo)}
 .bp .vacia{display:block;color:var(--gris);font-style:italic;cursor:default}
 .bp .vacia:hover{background:none}
+.rango{display:inline-flex;align-items:flex-end;gap:6px;flex-wrap:wrap}
+.rango label{font-size:11px}
+.rango input{padding:6px 8px;font-size:13px}
 /* Tarjetas de resumen */
 .tarjetas{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px}
 .tarjeta{background:var(--blanco);border:1px solid var(--borde);border-radius:8px;padding:14px 16px}
@@ -412,7 +415,7 @@ table.lineas .x{background:none;border:0;color:var(--rojo);font-size:17px;cursor
       <section id="m-kardex" class="mod" hidden>
         <div id="kLista">
           <div class="cab"><div><h2>Kardex</h2><p class="nota">Solo consulta. Haz clic en un material para ver su tarjeta kardex. Valores a costo promedio sin IGV.</p></div>
-            <div class="acc"><button class="btn sec" type="button" id="kImp" hidden>Importar Excel de kardex</button><button class="btn peligro" type="button" id="kDeshacer" hidden>Deshacer importación</button><input type="file" id="kImpFile" accept=".xlsx,.xls" hidden><button class="btn sec" type="button" id="kCsvProd">Exportar productos</button><button class="btn sec" type="button" id="kCsvTodo">Exportar kardex completo</button></div></div>
+            <div class="acc"><button class="btn sec" type="button" id="kImp" hidden>Importar Excel de kardex</button><button class="btn peligro" type="button" id="kDeshacer" hidden>Deshacer importación</button><input type="file" id="kImpFile" accept=".xlsx,.xls" hidden><button class="btn sec" type="button" id="kCsvProd">Exportar productos</button><span class="rango"><label>Desde<input type="date" id="kDesde"></label><label>Hasta<input type="date" id="kHasta"></label><button class="btn sec" type="button" id="kCsvTodo" title="Sin fechas exporta todo el historial">Exportar kardex completo</button></span></div></div>
           <div class="panel">
             <input type="search" id="kBuscar" placeholder="Buscar producto por código o nombre" aria-label="Buscar producto">
             <div class="tabla"><table class="k-lista"><thead><tr><th>Código</th><th>Producto</th><th class="num">Stock</th><th class="num">Valor (S/)</th></tr></thead><tbody id="kProds"></tbody></table></div>
@@ -770,6 +773,6 @@ table.lineas .x{background:none;border:0;color:var(--rojo);font-size:17px;cursor
 <datalist id="dlCargos"></datalist>
 <div id="toast" role="status" aria-live="polite"></div>
 
-<script type="module" src="app.js?v=2026.12.02a"></script>
+<script type="module" src="app.js?v=2026.12.03a"></script>
 </body>
 </html>
