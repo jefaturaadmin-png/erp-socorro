@@ -11,7 +11,7 @@ const DOMINIO = '@erp-socorro.example.com'; // los usuarios solo escriben su nom
 const SHEET_UNIFORMES = '1VG8CztNg3nO1oB1tIUCTnVIEm0_qPuwUVl7hoVF9WWA';
 const IGV = 0.18;
 const MODELO_IA = 'gemini-3.8-flash'; // modelo vigente de Google Gemini
-const VERSION = '2026.12.04b'; // cambiarla también en index.html (app.js?v=...) para que los navegadores no usen la copia vieja
+const VERSION = '2026.12.04c'; // cambiarla también en index.html (app.js?v=...) para que los navegadores no usen la copia vieja
 const MODELOS_RETIRADOS = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash', 'gemini-2.0-flash-lite', 'gemini-1.5-flash'];
 const ROLES = ['ADMIN', 'LOGISTICA', 'COMPRAS', 'ALMACEN', 'RRHH', 'GERENCIA', 'CONSULTA'];
 // El rol LOGISTICA se guarda con ese nombre (usuarios y reglas ya creados), pero se muestra como ADMINISTRACION
@@ -1013,7 +1013,7 @@ async function anularComp(c) {
 /* ================= Kardex ================= */
 let kSel = null, kMovs = [];
 // El kardex es solo de consulta: primero la lista de materiales; al elegir uno se muestra su tarjeta
-function abrirKardex() { verListaKardex(); pintarKardex(); }
+function abrirKardex() { verListaKardex(); pintarKardex(); $('kNotaMet').textContent = `Valores sin IGV · método: ${nombreMetodo()}.`; }
 function verListaKardex() { kSel = null; $('kVista').hidden = true; $('kLista').hidden = false; }
 $('kVolver').addEventListener('click', () => { const id = kSel; verListaKardex(); pintarKardex(); const tr = id && $('kProds').querySelector(`tr[data-id="${CSS.escape(id)}"]`); if (tr) tr.scrollIntoView({ block: 'center' }); });
 $('kBuscar').addEventListener('input', pintarKardex);
@@ -1071,7 +1071,7 @@ function pintarDetKardex() {
       <div class="tk-f"><span>Proveedor</span><b>${ult?.tercero ? esc(ult.tercero) : '—'}</b></div>
       <div class="tk-f"><span>Periodo</span><select id="kPer" aria-label="Periodo"><option value="">Todo el historial</option>${meses.map(m => `<option value="${m}"${m === KF.per ? ' selected' : ''}>${esc(nombreMes(m))}</option>`).join('')}</select></div>
       <div class="tk-f tk-saldo"><span>Saldos${KF.per ? ' al cierre' : ''}</span><b>${nq(cierre.saldoCant)} ${u}</b><b>S/ ${n2(cierre.saldoValor)}</b></div>
-      <div class="tk-f"><span>Costo promedio</span><b>S/ ${n2(KF.per ? cierre.cProm : p.cProm)}</b>${ult ? `<small>Última compra S/ ${n2(ult.cu)} (${fmtF(ult.fecha)}) · mín. ${n2(Math.min(...cus))} · máx. ${n2(Math.max(...cus))}</small>` : ''}</div>
+      <div class="tk-f"><span>${metodoKardex() === 'PEPS' ? 'Lotes en almacén (PEPS)' : 'Costo promedio'}</span>${metodoKardex() === 'PEPS' && !KF.per ? `<b>${(valorizarMovs(kMovs, 'PEPS').capas.map(c => `${nq(c.cant)} a S/ ${n2(c.cu)}`).join(' · ')) || 'Sin stock'}</b>` : `<b>S/ ${n2(KF.per ? cierre.cProm : p.cProm)}</b>`}${ult ? `<small>Última compra S/ ${n2(ult.cu)} (${fmtF(ult.fecha)}) · mín. ${n2(Math.min(...cus))} · máx. ${n2(Math.max(...cus))}</small>` : ''}</div>
     </div>
     <div class="tk-bar">
       <div class="seg" role="group" aria-label="Tipo de movimiento">${[['', 'Todos'], ['E', 'Entradas'], ['S', 'Salidas']].map(([v, t]) => `<button type="button" data-tipo="${v}" class="${KF.tipo === v ? 'act' : ''}">${t}</button>`).join('')}</div>
@@ -1114,22 +1114,74 @@ $('kDet').addEventListener('click', async e => {
   }
 });
 // Vuelve a calcular saldos, costo promedio y valor de todos los movimientos del producto, en orden de fecha
+// Método de valuación del kardex (Configuración): PROMEDIO (costo promedio ponderado) o PEPS (primeras entradas, primeras salidas)
+const metodoKardex = () => LISTAS.metodoKardex === 'PEPS' ? 'PEPS' : 'PROMEDIO';
+const nombreMetodo = () => metodoKardex() === 'PEPS' ? 'PEPS (costo del lote más antiguo)' : 'costo promedio ponderado';
+// Recorre los movimientos en orden y calcula costo de cada salida y saldos. En PEPS lleva los lotes que quedan.
+function valorizarMovs(l, metodo = metodoKardex()) {
+  let st = 0, val = 0, capas = [], ultCu = 0, deuda = 0; // deuda: lo que salió sin stock (se descuenta del siguiente lote)
+  const filas = l.map(m => {
+    const q = r4(m.cant); let cu = r4(m.cu || 0), ct;
+    if (esEntrada(m)) {
+      st = r4(st + q); ct = r2(q * cu); val = r2(val + ct); if (cu > 0) ultCu = cu;
+      if (metodo === 'PEPS' && q > 0) { const queda = r4(q - Math.min(q, deuda)); deuda = r4(deuda - Math.min(q, deuda)); if (queda > 1e-9) capas.push({ cant: queda, cu }); }
+    } else if (metodo === 'PEPS') {
+      let falta = q; ct = 0;
+      while (falta > 1e-9 && capas.length) { const c = capas[0], t = Math.min(c.cant, falta); ct += t * c.cu; c.cant = r4(c.cant - t); falta = r4(falta - t); if (c.cant <= 1e-9) capas.shift(); }
+      if (falta > 1e-9) { ct += falta * (ultCu || cu); deuda = r4(deuda + falta); } // sin stock suficiente: al último costo conocido
+      ct = r2(ct); cu = q > 0 ? r4(ct / q) : cu;
+      st = r4(st - q); val = st <= 1e-9 ? 0 : r2(capas.reduce((a, c) => a + c.cant * c.cu, 0));
+    } else {
+      cu = st > 1e-9 ? r4(val / st) : cu; ct = r2(q * cu); st = r4(st - q); val = st <= 1e-9 ? 0 : r2(val - q * cu);
+    }
+    return { cu, ct, saldoCant: st, cProm: st > 0 ? r4(val / st) : 0, saldoValor: st > 0 ? val : 0 };
+  });
+  return { filas, st, val: st > 0 ? val : 0, capas: capas.filter(c => c.cant > 1e-9) };
+}
+// Lotes que quedan en almacén de un material (para PEPS)
+async function capasProducto(pid) {
+  const s = await getDocs(query(collection(db, 'movimientos'), where('productoId', '==', pid)));
+  return valorizarMovs(ordenarMovs(s.docs.map(d => ({ id: d.id, ...d.data() }))), 'PEPS').capas;
+}
+// Saca una cantidad de los lotes (PEPS) y devuelve su costo; modifica los lotes
+function consumirCapas(capas, q) {
+  let falta = q, ct = 0; const ultCu = capas.length ? capas[capas.length - 1].cu : 0;
+  while (falta > 1e-9 && capas.length) { const c = capas[0], t = Math.min(c.cant, falta); ct += t * c.cu; c.cant = r4(c.cant - t); falta = r4(falta - t); if (c.cant <= 1e-9) capas.shift(); }
+  if (falta > 1e-9) ct += falta * ultCu;
+  ct = r2(ct); return { ct, cu: q > 0 ? r4(ct / q) : 0 };
+}
 async function recalcularProducto(pid) {
   const p = PRODUCTOS.get(pid) || (await getDoc(doc(db, 'productos', pid))).data();
   const s = await getDocs(query(collection(db, 'movimientos'), where('productoId', '==', pid)));
   const l = ordenarMovs(s.docs.map(d => ({ id: d.id, ...d.data() })));
-  let st = 0, val = 0, lote = writeBatch(db), ops = 0;
-  for (const m of l) {
-    const q = r4(m.cant); let cu = r4(m.cu || 0);
-    if (esEntrada(m)) { st = r4(st + q); val = r2(val + q * cu); }
-    else { cu = st > 1e-9 ? r4(val / st) : cu; st = r4(st - q); val = st <= 1e-9 ? 0 : r2(val - q * cu); }
-    const nuevo = { cu, ct: r2(q * cu), saldoCant: st, cProm: st > 0 ? r4(val / st) : 0, saldoValor: st > 0 ? val : 0, producto: p.nombre, unidad: p.unidad, codigo: p.codigo };
-    if (Object.keys(nuevo).some(k => m[k] !== nuevo[k])) { lote.update(doc(db, 'movimientos', m.id), nuevo); if (++ops >= 450) { await lote.commit(); lote = writeBatch(db); ops = 0; } }
+  const { filas, st, val } = valorizarMovs(l);
+  let lote = writeBatch(db), ops = 0;
+  l.forEach((m, i) => {
+    const nuevo = { ...filas[i], producto: p.nombre, unidad: p.unidad, codigo: p.codigo };
+    if (Object.keys(nuevo).some(k => m[k] !== nuevo[k])) { lote.update(doc(db, 'movimientos', m.id), nuevo); ops++; }
     Object.assign(m, nuevo);
+  });
+  if (ops >= 450) { // muchos cambios: se envían en partes
+    lote = writeBatch(db); ops = 0;
+    for (const m of l) { lote.update(doc(db, 'movimientos', m.id), { cu: m.cu, ct: m.ct, saldoCant: m.saldoCant, cProm: m.cProm, saldoValor: m.saldoValor, producto: p.nombre, unidad: p.unidad, codigo: p.codigo }); if (++ops >= 450) { await lote.commit(); lote = writeBatch(db); ops = 0; } }
   }
-  lote.update(doc(db, 'productos', pid), { stock: st, valor: st > 0 ? val : 0, cProm: st > 0 ? r4(val / st) : 0, actMs: Date.now(), ultMov: l.length ? l[l.length - 1].fecha : '' });
+  lote.update(doc(db, 'productos', pid), { stock: st, valor: val, cProm: st > 0 ? r4(val / st) : 0, actMs: Date.now(), ultMov: l.length ? l[l.length - 1].fecha : '' });
   await lote.commit();
-  if (kSel === pid) { kMovs = l; const pp = PRODUCTOS.get(pid); if (pp) Object.assign(pp, { stock: st, valor: st > 0 ? val : 0, cProm: st > 0 ? r4(val / st) : 0 }); pintarDetKardex(); }
+  if (kSel === pid) { kMovs = l; const pp = PRODUCTOS.get(pid); if (pp) Object.assign(pp, { stock: st, valor: val, cProm: st > 0 ? r4(val / st) : 0 }); pintarDetKardex(); }
+}
+// Pone en las solicitudes entregadas el costo que quedó en sus salidas del kardex (tras cambiar de método)
+async function actualizarCostosSolicitudes(avance) {
+  const s = await getDocs(query(collection(db, 'solicitudes'), where('estado', '==', 'ATENDIDA')));
+  let k = 0;
+  for (const d of s.docs) {
+    const x = d.data(); if (!x.entrega) continue;
+    const ms = (await getDocs(query(collection(db, 'movimientos'), where('solicitudId', '==', d.id)))).docs.map(y => y.data());
+    const porProd = new Map(); ms.forEach(m => { const v = porProd.get(m.productoId) || { cant: 0, ct: 0 }; v.cant += m.cant; v.ct += m.ct || 0; porProd.set(m.productoId, v); });
+    let total = 0;
+    const entrega = x.entrega.map(i => { if (!(i.cant > 0) || !porProd.has(i.prodId)) return i; const v = porProd.get(i.prodId), cu = v.cant > 0 ? r4(v.ct / v.cant) : i.cu, ct = r2(i.cant * cu); total += ct; return { ...i, cu, ct }; });
+    if (entrega.some((i, j) => i.ct !== x.entrega[j].ct)) await updateDoc(d.ref, { entrega, totalCosto: r2(total) });
+    if (avance) avance(++k, s.docs.length);
+  }
 }
 /* Editar o agregar un movimiento (solo administrador) */
 let edMov = null;
@@ -1277,7 +1329,7 @@ $('kCsvTodo').addEventListener('click', async e => {
     const nomCC = c => { const x = (LISTAS.codigosCC || []).find(k => String(k.codigo) === c); return x?.nombre || ''; };
     const totCC = Object.fromEntries(cols.map(c => [c, 0]));
     const fijas = ['Código', 'Material', 'Unidad', 'Categoría', 'Saldo inicial', 'Entradas', 'Total salidas'];
-    const res = [[`KARDEX VALORIZADO · ${periodo.toUpperCase()} · ordenado por ${orden === 'NOMBRE' ? 'nombre' : 'código'}`], ['Costos a costo promedio. En cada sucursal: cantidad entregada y su valor con IGV (18%).'], [],
+    const res = [[`KARDEX VALORIZADO · ${periodo.toUpperCase()} · ordenado por ${orden === 'NOMBRE' ? 'nombre' : 'código'}`], [`Costos por ${nombreMetodo()}. En cada sucursal: cantidad entregada y su valor con IGV (18%).`], [],
       [...fijas.map(() => ''), ...cols.map(nomCC), '', '', '', '', '', '', ''],
       [...fijas, ...cols, 'Otras salidas (ajustes)', 'Saldo final', 'Costo prom. sin IGV', 'Costo prom. con IGV', 'Valor sin IGV', 'IGV', 'Valor con IGV']];
     let tS = 0;
@@ -1908,7 +1960,10 @@ $('fSolAt').addEventListener('submit', async e => {
   if (sinObs.length) { pintarLineasSol(); return msg(`Escribe la observación de lo que no se entrega (línea${sinObs.length > 1 ? 's' : ''} ${sinObs.join(', ')}). Por ejemplo: SIN STOCK.`); }
   const b = $('solEntregar'); ocupado(b, true, 'Registrando…'); msg('');
   try {
+    // en PEPS cada salida toma el costo de los lotes más antiguos de ese material
+    const capasBase = metodoKardex() === 'PEPS' ? new Map(await Promise.all([...new Set(todas.filter(l => l.entregar > 0).map(l => l.prodId))].map(async pid => [pid, await capasProducto(pid)]))) : null;
     await runTransaction(db, async tx => {
+      const capas = capasBase ? new Map([...capasBase].map(([k, v]) => [k, v.map(c => ({ ...c }))])) : null;
       const refs = partes.map(p => doc(db, 'solicitudes', p.x.id));
       for (const r of refs) { const s = await tx.get(r); if (!s.exists() || s.data().estado !== 'PENDIENTE') throw new Error('Una de las solicitudes ya fue atendida o rechazada por otra persona.'); }
       const est = new Map();
@@ -1921,7 +1976,7 @@ $('fSolAt').addEventListener('submit', async e => {
           if (!(l.entregar > 0)) return { desc: l.desc, cantSol: l.cantSol, prodId: l.prodId, codigo: '', producto: '', unidad: l.unidadSol, cant: 0, cu: 0, ct: 0, obs };
           const p = est.get(l.prodId);
           if (l.entregar > p.stock + 1e-9) throw new Error(`Stock insuficiente de ${p.nombre}: hay ${nq(p.stock)} ${p.unidad}.`);
-          const cu = p.cProm || 0, ct = r2(l.entregar * cu);
+          const { cu, ct } = capas ? consumirCapas(capas.get(l.prodId), l.entregar) : { cu: p.cProm || 0, ct: r2(l.entregar * (p.cProm || 0)) };
           p.stock = r4(p.stock - l.entregar); p.valor = p.stock <= 1e-9 ? 0 : r2(p.valor - ct); p.cProm = p.stock > 0 ? r4(p.valor / p.stock) : 0; total += ct;
           tx.set(doc(collection(db, 'movimientos')), {
             productoId: l.prodId, codigo: p.codigo, producto: p.nombre, unidad: p.unidad, fecha, ms: ms++, tipo: 'SALIDA', origen: 'CONSUMO',
@@ -2484,6 +2539,7 @@ $('fMov').addEventListener('submit', async e => {
         cant: q, cu, ct: r2(q * cu), saldoCant: stock, cProm, saldoValor: valor, usuario: YO.nombre, uid: YO.uid, creado: serverTimestamp()
       });
     });
+    if (metodoKardex() === 'PEPS') await recalcularProducto(p.id);
     $('dMov').close(); toast('Salida registrada.');
     if (modActual === 'salidas') cargarSalidas();
     if (kSel === p.id) { const s = await getDocs(query(collection(db, 'movimientos'), where('productoId', '==', kSel))); kMovs = ordenarMovs(s.docs.map(d => ({ id: d.id, ...d.data() }))); pintarDetKardex(); }
@@ -2714,20 +2770,37 @@ $('fUsr').addEventListener('submit', async e => {
 
 /* ================= Configuración ================= */
 function abrirConfig() {
+  $('cfMetodo').value = metodoKardex();
   $('cfClave').value = IA?.clave || ''; $('cfModelo').value = !IA?.modelo || MODELOS_RETIRADOS.includes(IA.modelo) ? MODELO_IA : IA.modelo;
   $('cfEmpresas').value = LISTAS.empresas.map(e => e.nombre + (e.ruc ? ' | ' + e.ruc : '')).join('\n');
   $('cfAreas').value = LISTAS.areas.join('\n'); $('cfGastos').value = LISTAS.gastos.join('\n'); $('cfFormas').value = LISTAS.formas.join('\n');
   $('cfCond').value = LISTAS.condiciones.join('\n'); $('cfUnid').value = LISTAS.unidades.join('\n'); $('cfCargos').value = LISTAS.cargos.join('\n');
   $('cfCodCC').value = (LISTAS.codigosCC || []).map(c => c.codigo + ' | ' + c.nombre).join('\n');
 }
+$('cfMetodoOk').addEventListener('click', async e => {
+  const nuevo = $('cfMetodo').value, ant = metodoKardex();
+  const texto = nuevo === 'PEPS' ? 'PEPS (primeras entradas, primeras salidas)' : 'costo promedio ponderado';
+  if (!confirm(`¿Usar ${texto} en el kardex?\n\nSe recalcularán los costos de TODOS los materiales (${PRODUCTOS.size}) y de las solicitudes entregadas. Puede tardar unos minutos; no cierres la página.${nuevo === ant ? '\n\n(Ya está en este método: solo se recalculará.)' : ''}`)) return;
+  const b = e.currentTarget; ocupado(b, true, 'Guardando…');
+  try {
+    await setDoc(doc(db, 'config', 'listas'), { metodoKardex: nuevo }, { merge: true });
+    LISTAS.metodoKardex = nuevo;
+    let k = 0; const ids = [...PRODUCTOS.keys()];
+    for (const pid of ids) { await recalcularProducto(pid); b.textContent = `Recalculando materiales… ${++k}/${ids.length}`; }
+    await actualizarCostosSolicitudes((i, n) => { b.textContent = `Actualizando solicitudes… ${i}/${n}`; });
+    toast(`Listo: el kardex usa ${texto}.`);
+  } catch (err) { toast(errorTexto(err), true); }
+  ocupado(b, false);
+});
 $('cfGuardar').addEventListener('click', async e => {
   const lin = id => [...new Set($(id).value.split('\n').map(x => limpio(x).toUpperCase()).filter(Boolean))];
   const l = {
     empresas: lin('cfEmpresas').map(x => { const [n, r] = x.split('|').map(limpio); return { nombre: n, ruc: (r || '').replace(/\D/g, '') }; }),
     areas: lin('cfAreas'), gastos: lin('cfGastos'), formas: lin('cfFormas'), condiciones: lin('cfCond'), unidades: lin('cfUnid'), cargos: lin('cfCargos'),
-    codigosCC: lin('cfCodCC').map(x => { const [c, n] = x.split('|').map(limpio); return { codigo: c, nombre: n || '' }; }).filter(c => c.codigo)
+    codigosCC: lin('cfCodCC').map(x => { const [c, n] = x.split('|').map(limpio); return { codigo: c, nombre: n || '' }; }).filter(c => c.codigo),
+    metodoKardex: metodoKardex()
   };
-  if (Object.entries(l).some(([k, v]) => k !== 'codigosCC' && !v.length)) return toast('Ninguna lista puede quedar vacía.', true);
+  if (Object.entries(l).some(([k, v]) => k !== 'codigosCC' && k !== 'metodoKardex' && !v.length)) return toast('Ninguna lista puede quedar vacía.', true);
   const b = e.currentTarget; ocupado(b, true, 'Guardando…');
   try {
     await setDoc(doc(db, 'config', 'listas'), l);
