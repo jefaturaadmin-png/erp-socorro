@@ -414,7 +414,7 @@ table.lineas .x{background:none;border:0;color:var(--rojo);font-size:17px;cursor
       <!-- Kardex -->
       <section id="m-kardex" class="mod" hidden>
         <div id="kLista">
-          <div class="cab"><div><h2>Kardex</h2><p class="nota">Solo consulta. Haz clic en un material para ver su tarjeta kardex. Valores a costo promedio sin IGV.</p></div>
+          <div class="cab"><div><h2>Kardex</h2><p class="nota">Solo consulta. Haz clic en un material para ver su tarjeta kardex. <span id="kNotaMet">Valores a costo promedio sin IGV.</span></p></div>
             <div class="acc"><button class="btn sec" type="button" id="kImp" hidden>Importar Excel de kardex</button><button class="btn peligro" type="button" id="kDeshacer" hidden>Deshacer importación</button><input type="file" id="kImpFile" accept=".xlsx,.xls" hidden><button class="btn sec" type="button" id="kCsvProd">Exportar productos</button><span class="rango"><label>Desde<input type="date" id="kDesde"></label><label>Hasta<input type="date" id="kHasta"></label><label>Ordenar por<select id="kOrden"><option value="CODIGO">Código</option><option value="NOMBRE">Nombre</option></select></label><button class="btn sec" type="button" id="kCsvTodo" title="Excel con resumen y kardex por material, con y sin IGV. Sin fechas exporta todo el historial">Exportar kardex completo (Excel)</button></span></div></div>
           <div class="panel">
             <input type="search" id="kBuscar" placeholder="Buscar producto por código o nombre" aria-label="Buscar producto">
@@ -503,6 +503,13 @@ table.lineas .x{background:none;border:0;color:var(--rojo);font-size:17px;cursor
       <section id="m-config" class="mod" hidden>
         <div class="cab"><div><h2>Configuración</h2><p class="nota">Listas que se usan en los formularios y la clave para leer facturas con IA.</p></div>
           <div class="acc"><button class="btn" type="button" id="cfGuardar">Guardar configuración</button></div></div>
+        <fieldset><legend>Método de valuación del kardex</legend>
+          <div class="g2">
+            <label>Método<select id="cfMetodo"><option value="PROMEDIO">Costo promedio ponderado</option><option value="PEPS">PEPS · primeras entradas, primeras salidas (costo real del lote)</option></select></label>
+            <div style="display:flex;align-items:flex-end"><button class="btn sec" type="button" id="cfMetodoOk">Aplicar y recalcular el kardex</button></div>
+          </div>
+          <p class="nota"><b>Promedio:</b> cada salida sale al costo promedio de todo lo que hay en almacén. <b>PEPS:</b> cada salida sale al precio del lote más antiguo; cuando ese lote se acaba, se pasa al siguiente precio. Al cambiar el método se recalculan todos los materiales y el costo de las solicitudes entregadas. Consulta con tu contador antes de cambiarlo.</p>
+        </fieldset>
         <fieldset><legend>Lectura de facturas con IA (Google Gemini)</legend>
           <div class="g2">
             <label>Clave de API de Gemini<input id="cfClave" type="password" autocomplete="off" placeholder="Pega aquí la clave de Google AI Studio"></label>
@@ -773,6 +780,6 @@ table.lineas .x{background:none;border:0;color:var(--rojo);font-size:17px;cursor
 <datalist id="dlCargos"></datalist>
 <div id="toast" role="status" aria-live="polite"></div>
 
-<script type="module" src="app.js?v=2026.12.04b"></script>
+<script type="module" src="app.js?v=2026.12.04c"></script>
 </body>
 </html>
