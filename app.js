@@ -11,7 +11,7 @@ const DOMINIO = '@erp-socorro.example.com'; // los usuarios solo escriben su nom
 const SHEET_UNIFORMES = '1VG8CztNg3nO1oB1tIUCTnVIEm0_qPuwUVl7hoVF9WWA';
 const IGV = 0.18;
 const MODELO_IA = 'gemini-3.8-flash'; // modelo vigente de Google Gemini
-const VERSION = '2026.12.04a'; // cambiarla también en index.html (app.js?v=...) para que los navegadores no usen la copia vieja
+const VERSION = '2026.12.04b'; // cambiarla también en index.html (app.js?v=...) para que los navegadores no usen la copia vieja
 const MODELOS_RETIRADOS = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash', 'gemini-2.0-flash-lite', 'gemini-1.5-flash'];
 const ROLES = ['ADMIN', 'LOGISTICA', 'COMPRAS', 'ALMACEN', 'RRHH', 'GERENCIA', 'CONSULTA'];
 // El rol LOGISTICA se guarda con ese nombre (usuarios y reglas ya creados), pero se muestra como ADMINISTRACION
@@ -1269,12 +1269,28 @@ $('kCsvTodo').addEventListener('click', async e => {
     }
     mats.sort(orden === 'NOMBRE' ? (a, c) => a.nombre.localeCompare(c.nombre, 'es') : (a, c) => String(a.codigo).localeCompare(String(c.codigo), 'es', { numeric: true }));
     const periodo = desde || hasta ? `del ${desde ? fmtF(desde) : 'inicio'} al ${fmtF(hasta || hoyISO())}` : 'todo el historial';
-    // Hoja 1: resumen
-    const res = [[`KARDEX VALORIZADO · ${periodo.toUpperCase()} · ordenado por ${orden === 'NOMBRE' ? 'nombre' : 'código'}`], ['Costos a costo promedio. IGV 18%.'], [],
-      ['Código', 'Material', 'Unidad', 'Categoría', 'Saldo inicial', 'Entradas', 'Salidas', 'Saldo final', 'Costo prom. sin IGV', 'Costo prom. con IGV', 'Valor sin IGV', 'IGV', 'Valor con IGV']];
+    // Hoja 1: resumen, con una columna por sucursal / centro de costo: cantidad entregada y su valor con IGV
+    const esConsumo = m => m.tipo === 'SALIDA' && m.origen !== 'ANULACION';
+    const ccs = (LISTAS.codigosCC || []).map(c => String(c.codigo));
+    const extras = [...new Set(mats.flatMap(x => x.dentro.filter(esConsumo).map(m => String(m.tercero || '')).filter(c => c && !ccs.includes(c))))].sort((a, c) => a.localeCompare(c, 'es', { numeric: true }));
+    const cols = [...ccs, ...extras];
+    const nomCC = c => { const x = (LISTAS.codigosCC || []).find(k => String(k.codigo) === c); return x?.nombre || ''; };
+    const totCC = Object.fromEntries(cols.map(c => [c, 0]));
+    const fijas = ['Código', 'Material', 'Unidad', 'Categoría', 'Saldo inicial', 'Entradas', 'Total salidas'];
+    const res = [[`KARDEX VALORIZADO · ${periodo.toUpperCase()} · ordenado por ${orden === 'NOMBRE' ? 'nombre' : 'código'}`], ['Costos a costo promedio. En cada sucursal: cantidad entregada y su valor con IGV (18%).'], [],
+      [...fijas.map(() => ''), ...cols.map(nomCC), '', '', '', '', '', '', ''],
+      [...fijas, ...cols, 'Otras salidas (ajustes)', 'Saldo final', 'Costo prom. sin IGV', 'Costo prom. con IGV', 'Valor sin IGV', 'IGV', 'Valor con IGV']];
     let tS = 0;
-    mats.forEach(x => { tS += x.fin.valor; res.push([x.codigo, x.nombre, x.unidad, x.categoria, x.ini.cant, x.ent, x.sal, x.fin.cant, r4(x.fin.cProm), r4(x.fin.cProm * (1 + IGV)), r2(x.fin.valor), igvDe(x.fin.valor), conIgv(x.fin.valor)]); });
-    res.push([], ['', 'TOTAL', '', '', '', '', '', '', '', '', r2(tS), igvDe(tS), conIgv(tS)]);
+    mats.forEach(x => {
+      tS += x.fin.valor;
+      const porCC = {}; let enCC = 0;
+      x.dentro.filter(esConsumo).forEach(m => { const c = String(m.tercero || ''); if (!cols.includes(c)) return; const v = porCC[c] || (porCC[c] = { cant: 0, val: 0 }); v.cant = r4(v.cant + m.cant); v.val = r2(v.val + (m.ct || 0)); enCC = r4(enCC + m.cant); });
+      cols.forEach(c => { if (porCC[c]) totCC[c] = r2(totCC[c] + porCC[c].val); });
+      res.push([x.codigo, x.nombre, x.unidad, x.categoria, x.ini.cant, x.ent, x.sal,
+        ...cols.map(c => porCC[c] ? `${nq(porCC[c].cant)} (S/ ${n2(conIgv(porCC[c].val))})` : ''),
+        r4(x.sal - enCC) || '', x.fin.cant, r4(x.fin.cProm), r4(x.fin.cProm * (1 + IGV)), r2(x.fin.valor), igvDe(x.fin.valor), conIgv(x.fin.valor)]);
+    });
+    res.push([], ['', 'TOTAL', '', '', '', '', '', ...cols.map(c => totCC[c] ? `S/ ${n2(conIgv(totCC[c]))}` : ''), '', '', '', '', r2(tS), igvDe(tS), conIgv(tS)]);
     // Hoja 2: kardex por material, cada uno en su bloque
     const kx = [[`KARDEX POR MATERIAL · ${periodo.toUpperCase()}`], []];
     const cab = ['Fecha', 'Movimiento', 'Documento', 'Proveedor / destino', 'Entregado a', 'Entrada', 'Salida', 'Saldo', 'Costo unit. sin IGV', 'Costo unit. con IGV', 'Costo total sin IGV', 'IGV', 'Costo total con IGV', 'Saldo valorizado sin IGV', 'Saldo valorizado con IGV', 'Observación'];
@@ -1287,7 +1303,7 @@ $('kCsvTodo').addEventListener('click', async e => {
       kx.push([]);
     });
     const wb = X.utils.book_new();
-    X.utils.book_append_sheet(wb, hojaXlsx(X, res, [10, 42, 10, 22, 12, 10, 10, 11, 14, 14, 13, 11, 13]), 'Resumen');
+    X.utils.book_append_sheet(wb, hojaXlsx(X, res, [10, 42, 10, 22, 12, 10, 12, ...cols.map(() => 16), 14, 11, 14, 14, 13, 11, 13]), 'Resumen');
     X.utils.book_append_sheet(wb, hojaXlsx(X, kx, [11, 18, 26, 30, 24, 9, 9, 9, 13, 13, 13, 10, 13, 15, 15, 40]), 'Kardex');
     X.writeFile(wb, desde || hasta ? `kardex_${desde || 'inicio'}_a_${hasta || hoyISO()}.xlsx` : 'kardex_completo.xlsx');
     toast(`Kardex exportado: ${mats.length} materiales, ${mats.reduce((a, x) => a + x.dentro.length, 0)} movimientos (${periodo}).`);
