@@ -11,7 +11,7 @@ const DOMINIO = '@erp-socorro.example.com'; // los usuarios solo escriben su nom
 const SHEET_UNIFORMES = '1VG8CztNg3nO1oB1tIUCTnVIEm0_qPuwUVl7hoVF9WWA';
 const IGV = 0.18;
 const MODELO_IA = 'gemini-3.8-flash'; // modelo vigente de Google Gemini
-const VERSION = '2026.12.03a'; // cambiarla también en index.html (app.js?v=...) para que los navegadores no usen la copia vieja
+const VERSION = '2026.12.04a'; // cambiarla también en index.html (app.js?v=...) para que los navegadores no usen la copia vieja
 const MODELOS_RETIRADOS = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash', 'gemini-2.0-flash-lite', 'gemini-1.5-flash'];
 const ROLES = ['ADMIN', 'LOGISTICA', 'COMPRAS', 'ALMACEN', 'RRHH', 'GERENCIA', 'CONSULTA'];
 // El rol LOGISTICA se guarda con ese nombre (usuarios y reglas ya creados), pero se muestra como ADMINISTRACION
@@ -1243,33 +1243,55 @@ function filasKardex(movs) {
     .concat(movs.map(m => { const ent = esEntrada(m); return [m.codigo, m.producto, m.unidad, fmtF(m.fecha), m.tipo, m.origen, m.documento, m.tercero || '', m.persona || '', ent ? String(m.cant).replace('.', ',') : '', ent ? '' : String(m.cant).replace('.', ','), String(m.saldoCant).replace('.', ','), numCSV(m.cu), numCSV(m.ct), numCSV(m.cProm), numCSV(m.saldoValor), m.lote || '', fmtF(m.vence), m.usuario]; }));
 }
 $('kCsvProd').addEventListener('click', () => descargarCSV('productos_kardex.csv', [['Código', 'Producto', 'Unidad', 'Stock', 'Costo promedio', 'Valor', 'Último movimiento']].concat([...PRODUCTOS.values()].sort((a, b) => a.codigo.localeCompare(b.codigo)).map(p => [p.codigo, p.nombre, p.unidad, String(p.stock).replace('.', ','), numCSV(p.cProm), numCSV(p.valor), fmtF(p.ultMov)]))));
+// Kardex completo en Excel: hoja Resumen (un material por fila) y hoja Kardex (cada material en su bloque), con y sin IGV
 $('kCsvTodo').addEventListener('click', async e => {
   const b = e.currentTarget; ocupado(b, true, 'Preparando…');
-  const desde = $('kDesde').value, hasta = $('kHasta').value;
+  const desde = $('kDesde').value, hasta = $('kHasta').value, orden = $('kOrden').value;
   if (desde && hasta && desde > hasta) { ocupado(b, false); return toast('La fecha “Desde” no puede ser mayor que “Hasta”.', true); }
   try {
+    const X = await libroXlsx();
     const s = await getDocs(collection(db, 'movimientos'));
-    const todos = s.docs.map(d => d.data()).sort((a, b2) => (a.codigo || '').localeCompare(b2.codigo || '') || (a.fecha || '').localeCompare(b2.fecha || '') || (a.ms || 0) - (b2.ms || 0));
+    const porProd = new Map();
+    s.docs.map(d => d.data()).forEach(m => { if (!porProd.has(m.productoId)) porProd.set(m.productoId, []); porProd.get(m.productoId).push(m); });
     const enRango = m => (!desde || (m.fecha || '') >= desde) && (!hasta || (m.fecha || '') <= hasta);
-    const filas = filasKardex([]);
-    // por material: saldo con el que empieza el periodo y luego sus movimientos del periodo
-    const porProd = new Map(); todos.forEach(m => { if (!porProd.has(m.productoId)) porProd.set(m.productoId, []); porProd.get(m.productoId).push(m); });
-    let n = 0;
-    for (const ms of porProd.values()) {
-      const dentro = ms.filter(enRango), antes = desde ? ms.filter(m => (m.fecha || '') < desde) : [];
-      const ant = antes[antes.length - 1];
-      if (!dentro.length && !(ant && ant.saldoCant > 1e-9)) continue; // sin movimientos ni saldo en el periodo
-      if (desde) {
-        const m0 = ms[0];
-        filas.push([m0.codigo, m0.producto, m0.unidad, fmtF(desde), 'SALDO ANTERIOR', '', `Saldo al ${fmtF(desde)}`, '', '', '', '', String(ant ? ant.saldoCant : 0).replace('.', ','), numCSV(ant ? ant.cProm : 0), '', numCSV(ant ? ant.cProm : 0), numCSV(ant ? ant.saldoValor : 0), '', '', '']);
-      }
-      filasKardex(dentro).slice(1).forEach(f => filas.push(f)); n += dentro.length;
+    const conIgv = v => r2((Number(v) || 0) * (1 + IGV)), igvDe = v => r2((Number(v) || 0) * IGV);
+    const tipoMov = m => m.origen === 'SALDO INICIAL' ? 'SALDO INICIAL' : m.origen === 'ANULACION' ? 'ANULACIÓN' : m.tipo === 'AJUSTE' ? m.origen : m.tipo === 'ENTRADA' ? 'ENTRADA (COMPRA)' : 'SALIDA';
+    // datos de cada material: saldo al inicio, movimientos del periodo y totales
+    const mats = [];
+    for (const [pid, l] of porProd) {
+      const ms = ordenarMovs(l), dentro = ms.filter(enRango), antes = desde ? ms.filter(m => (m.fecha || '') < desde) : [];
+      const ant = antes[antes.length - 1], ini = { cant: ant ? ant.saldoCant : 0, valor: ant ? ant.saldoValor : 0, cProm: ant ? ant.cProm : 0 };
+      if (!dentro.length && !(ini.cant > 1e-9)) continue;
+      const p = PRODUCTOS.get(pid) || {}, m0 = ms[0], ult = dentro[dentro.length - 1] || ant;
+      const ent = r4(dentro.filter(esEntrada).reduce((a, m) => a + m.cant, 0)), sal = r4(dentro.filter(m => !esEntrada(m)).reduce((a, m) => a + m.cant, 0));
+      const vEnt = r2(dentro.filter(esEntrada).reduce((a, m) => a + (m.ct || 0), 0)), vSal = r2(dentro.filter(m => !esEntrada(m)).reduce((a, m) => a + (m.ct || 0), 0));
+      mats.push({ codigo: p.codigo || m0.codigo, nombre: p.nombre || m0.producto, unidad: p.unidad || m0.unidad, categoria: p.categoria || '', ini, dentro, ent, sal, vEnt, vSal, fin: { cant: ult ? ult.saldoCant : 0, valor: ult ? ult.saldoValor : 0, cProm: ult ? ult.cProm : 0 } });
     }
-    const nombre = desde || hasta ? `kardex_${desde || 'inicio'}_a_${hasta || hoyISO()}.csv` : 'kardex_completo.csv';
-    descargarCSV(nombre, filas);
-    toast(`Kardex exportado: ${n} movimientos${desde || hasta ? ` del ${desde ? fmtF(desde) : 'inicio'} al ${fmtF(hasta || hoyISO())}` : ''}.`);
-  }
-  catch (err) { toast(errorTexto(err), true); }
+    mats.sort(orden === 'NOMBRE' ? (a, c) => a.nombre.localeCompare(c.nombre, 'es') : (a, c) => String(a.codigo).localeCompare(String(c.codigo), 'es', { numeric: true }));
+    const periodo = desde || hasta ? `del ${desde ? fmtF(desde) : 'inicio'} al ${fmtF(hasta || hoyISO())}` : 'todo el historial';
+    // Hoja 1: resumen
+    const res = [[`KARDEX VALORIZADO · ${periodo.toUpperCase()} · ordenado por ${orden === 'NOMBRE' ? 'nombre' : 'código'}`], ['Costos a costo promedio. IGV 18%.'], [],
+      ['Código', 'Material', 'Unidad', 'Categoría', 'Saldo inicial', 'Entradas', 'Salidas', 'Saldo final', 'Costo prom. sin IGV', 'Costo prom. con IGV', 'Valor sin IGV', 'IGV', 'Valor con IGV']];
+    let tS = 0;
+    mats.forEach(x => { tS += x.fin.valor; res.push([x.codigo, x.nombre, x.unidad, x.categoria, x.ini.cant, x.ent, x.sal, x.fin.cant, r4(x.fin.cProm), r4(x.fin.cProm * (1 + IGV)), r2(x.fin.valor), igvDe(x.fin.valor), conIgv(x.fin.valor)]); });
+    res.push([], ['', 'TOTAL', '', '', '', '', '', '', '', '', r2(tS), igvDe(tS), conIgv(tS)]);
+    // Hoja 2: kardex por material, cada uno en su bloque
+    const kx = [[`KARDEX POR MATERIAL · ${periodo.toUpperCase()}`], []];
+    const cab = ['Fecha', 'Movimiento', 'Documento', 'Proveedor / destino', 'Entregado a', 'Entrada', 'Salida', 'Saldo', 'Costo unit. sin IGV', 'Costo unit. con IGV', 'Costo total sin IGV', 'IGV', 'Costo total con IGV', 'Saldo valorizado sin IGV', 'Saldo valorizado con IGV', 'Observación'];
+    mats.forEach(x => {
+      kx.push([`${x.codigo} · ${x.nombre} (${x.unidad})${x.categoria ? ' · ' + x.categoria : ''}`]);
+      kx.push(cab);
+      if (desde) kx.push([fmtF(desde), 'SALDO ANTERIOR', '', '', '', '', '', x.ini.cant, r4(x.ini.cProm), r4(x.ini.cProm * (1 + IGV)), '', '', '', r2(x.ini.valor), conIgv(x.ini.valor), '']);
+      x.dentro.forEach(m => { const en = esEntrada(m); kx.push([fmtF(m.fecha), tipoMov(m), m.documento || '', nombreCC(m.tercero) || '', m.persona || '', en ? m.cant : '', en ? '' : m.cant, m.saldoCant, r4(m.cu), r4((m.cu || 0) * (1 + IGV)), r2(m.ct), igvDe(m.ct), conIgv(m.ct), r2(m.saldoValor), conIgv(m.saldoValor), m.obs || '']); });
+      kx.push(['', 'TOTALES', '', '', '', x.ent, x.sal, x.fin.cant, '', '', '', '', '', r2(x.fin.valor), conIgv(x.fin.valor), `Entradas S/ ${n2(x.vEnt)} · Salidas S/ ${n2(x.vSal)} (sin IGV)`]);
+      kx.push([]);
+    });
+    const wb = X.utils.book_new();
+    X.utils.book_append_sheet(wb, hojaXlsx(X, res, [10, 42, 10, 22, 12, 10, 10, 11, 14, 14, 13, 11, 13]), 'Resumen');
+    X.utils.book_append_sheet(wb, hojaXlsx(X, kx, [11, 18, 26, 30, 24, 9, 9, 9, 13, 13, 13, 10, 13, 15, 15, 40]), 'Kardex');
+    X.writeFile(wb, desde || hasta ? `kardex_${desde || 'inicio'}_a_${hasta || hoyISO()}.xlsx` : 'kardex_completo.xlsx');
+    toast(`Kardex exportado: ${mats.length} materiales, ${mats.reduce((a, x) => a + x.dentro.length, 0)} movimientos (${periodo}).`);
+  } catch (err) { toast(errorTexto(err), true); }
   ocupado(b, false);
 });
 
