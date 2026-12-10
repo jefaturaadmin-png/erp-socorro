@@ -11,7 +11,7 @@ const DOMINIO = '@erp-socorro.example.com'; // los usuarios solo escriben su nom
 const SHEET_UNIFORMES = '1VG8CztNg3nO1oB1tIUCTnVIEm0_qPuwUVl7hoVF9WWA';
 const IGV = 0.18;
 const MODELO_IA = 'gemini-3.8-flash'; // modelo vigente de Google Gemini
-const VERSION = '2026.12.10e'; // cambiarla también en index.html (app.js?v=...) para que los navegadores no usen la copia vieja
+const VERSION = '2026.12.10f'; // cambiarla también en index.html (app.js?v=...) para que los navegadores no usen la copia vieja
 const MODELOS_RETIRADOS = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash', 'gemini-2.0-flash-lite', 'gemini-1.5-flash'];
 const ROLES = ['ADMIN', 'LOGISTICA', 'COMPRAS', 'ALMACEN', 'RRHH', 'GERENCIA', 'CONSULTA'];
 // El rol LOGISTICA se guarda con ese nombre (usuarios y reglas ya creados), pero se muestra como ADMINISTRACION
@@ -2778,7 +2778,7 @@ function hojaCargo(x, hoja = 'FORM') {
   const filas = prendas.map((p, i) => `<tr${p.dudoso ? ' class="dudoso" title="No marcó que la recibió, pero llenó fecha o estado"' : ''}><td class="c">${i + 1}</td><td contenteditable="true">${esc(p.n)}</td><td class="c" contenteditable="true">${esc(p.talla)}</td><td class="c" contenteditable="true">${esc(p.cant || 1)}</td><td class="c" contenteditable="true">${esc(p.unidad || 'UND')}</td><td class="c${p.fechaRev ? ' rev' : ''}" contenteditable="true">${esc(p.fecha)}</td><td contenteditable="true">${[p.est, p.obs].filter(Boolean).map(esc).join(' – ')}</td></tr>`).join('');
   const vac = Array.from({ length: Math.max(0, 5 - prendas.length) }, (_, i) => `<tr><td class="c">${prendas.length + i + 1}</td>${'<td contenteditable="true"></td>'.repeat(6)}</tr>`).join('');
   return `<section class="hoja">
-    <div class="enc"><img src="logo.png" alt=""><div class="t"><h2>CARGO DE ENTREGA DE ÚTILES DE TRABAJO</h2><div class="sub">${esc(emp.nombre)}${emp.ruc ? ' · RUC ' + esc(emp.ruc) : ''}</div></div><div class="cod">${ent ? `Entrega N.º ${nEnt}<br>${esc(fEnt)}` : r ? 'Resp. ' + esc(r.tsTxt.split(' ')[0]) : ''}</div></div>
+    <div class="enc"><img src="logo.png" alt=""><div class="t"><h2>${ent ? 'CARGO DE ENTREGA DE ÚTILES DE TRABAJO' : 'CARGO DE ENTREGA DE UNIFORMES'}</h2><div class="sub">${esc(emp.nombre)}${emp.ruc ? ' · RUC ' + esc(emp.ruc) : ''}</div></div><div class="cod">${ent ? `Entrega N.º ${nEnt}<br>${esc(fEnt)}` : r ? 'Resp. ' + esc(r.tsTxt.split(' ')[0]) : ''}</div></div>
     <div class="hg2">${campoH('Empresa', emp.nombre)}${campoH('RUC', emp.ruc)}${campoH('Área', area)}${campoH('Fecha de entrega', fEnt)}</div>
     <h3>DATOS DEL TRABAJADOR</h3>
     <div class="hg2">${campoH('Nombres y apellidos', nombre, { full: true })}${campoH('DNI', x.dni)}${campoH('Cargo', per?.cargo || '')}${campoH('Área de trabajo', area, { full: true })}</div>
