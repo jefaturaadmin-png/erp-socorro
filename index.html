@@ -489,7 +489,7 @@ table.lineas .x{background:none;border:0;color:var(--rojo);font-size:17px;cursor
       <!-- Cargo de entrega -->
       <section id="m-cargo" class="mod" hidden>
         <div class="cab"><div><h2>Cargo de entrega de útiles de trabajo</h2><p class="nota">Toma el personal de RR. HH. y lo que respondió en el formulario de uniformes. Haz clic en la hoja para corregir antes de imprimir.</p></div>
-          <div class="acc"><button class="btn sec" type="button" id="gAgregar" disabled title="Registrar un útil entregado (fotocheck, chompa…) a este trabajador">+ Agregar útil entregado</button><button class="btn" type="button" id="gImprimir" disabled>Imprimir cargo</button><button class="btn sec" type="button" id="gTodos" disabled>Imprimir todos</button><button class="btn sec" type="button" id="gRecargar">Actualizar respuestas</button></div></div>
+          <div class="acc"><button class="btn sec" type="button" id="gAgregar" disabled title="Registrar una entrega de materiales del kardex (fotocheck, chompa…): crea una hoja de cargo nueva">+ Nueva entrega</button><button class="btn" type="button" id="gImprimir" disabled>Imprimir cargo</button><button class="btn sec" type="button" id="gTodos" disabled>Imprimir todos</button><button class="btn sec" type="button" id="gRecargar">Actualizar respuestas</button></div></div>
         <div class="cargo">
           <div class="panel">
             <input type="search" id="gQ" placeholder="Nombre o DNI" aria-label="Buscar trabajador">
@@ -498,7 +498,7 @@ table.lineas .x{background:none;border:0;color:var(--rojo);font-size:17px;cursor
             <div class="lista" id="gLista"></div>
           </div>
           <div class="visor">
-            <div class="filtros" id="gVerBox" hidden style="padding:8px 12px"><label style="min-width:0">Qué sale en la hoja<select id="gVer"><option value="TODO">Todo: formulario + entregas adicionales</option><option value="EXTRA">Solo las entregas adicionales</option><option value="HOY">Solo lo entregado hoy</option></select></label><div class="nota" id="gExtrasTxt" style="align-self:center"></div></div>
+            <div class="filtros" id="gVerBox" hidden style="padding:8px 12px"><label class="crece">Hoja de cargo<select id="gHoja"></select></label><div class="nota" id="gExtrasTxt" style="align-self:center"></div><label style="min-width:0">“Imprimir todos” imprime<select id="gTodosQue"><option value="FORM">El formulario de uniformes</option><option value="HOY">Las entregas de hoy</option></select></label></div>
             <div class="avisos" id="gAvisos"></div>
             <div id="gHojas"><div class="hoja" style="display:flex;align-items:center;justify-content:center;color:#888">Selecciona un trabajador de la lista.</div></div>
           </div>
@@ -748,24 +748,20 @@ table.lineas .x{background:none;border:0;color:var(--rojo);font-size:17px;cursor
 </dialog>
 
 <!-- Diálogo: agregar útil entregado (cargo) -->
-<dialog id="dUtil" class="dlg medio" aria-labelledby="utTit">
+<dialog id="dUtil" class="dlg medio" aria-labelledby="utTit" style="width:760px">
   <form id="fUtil">
-    <div class="dlg-cab"><h2 id="utTit">Agregar útil entregado</h2><div class="acc"><button type="submit" class="btn">Guardar</button><button type="button" class="btn sec" id="utCerrar">Cancelar</button></div></div>
+    <div class="dlg-cab"><h2 id="utTit">Nueva entrega de útiles</h2><div class="acc"><button type="submit" class="btn">Guardar entrega</button><button type="button" class="btn sec" id="utCerrar">Cancelar</button></div></div>
     <div class="dlg-cuerpo">
       <div class="aviso" id="utPara"></div>
       <div class="g2">
-        <label class="s2">Útil entregado<input id="utNombre" list="dlUtiles" required maxlength="80" placeholder="Ej.: Fotocheck"></label>
-        <label class="s2">Material del kardex que se descuenta (opcional)<input id="utProd" data-bp autocomplete="off" placeholder="Escribe para buscar: si lo eliges, se registra la salida del kardex"></label>
-        <div class="s2 nota" id="utStock"></div>
-        <label>Talla (opcional)<input id="utTalla" maxlength="10"></label>
-        <label>Cantidad<input id="utCant" type="number" min="1" step="1" value="1" required></label>
-        <label>Unidad<input id="utUnidad" value="UND" maxlength="15"></label>
         <label>Fecha de entrega<input id="utFecha" type="date" required></label>
-        <label class="s2">Motivo<select id="utMotivo"><option>RENOVACIÓN</option><option>PERSONAL NUEVO</option><option>CAMBIO POR DESGASTE</option><option>PÉRDIDA / ROBO</option><option>CAMBIO DE TALLA</option><option>OTRO</option></select></label>
-        <label class="s2">Estado / observación (opcional)<input id="utObs" maxlength="120" placeholder="Ej.: Nuevo"></label>
-        <label class="s2" style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="utVarios"> <span id="utVariosTxt">Registrar también a todos los trabajadores de la lista filtrada</span></label>
+        <label>Motivo<select id="utMotivo"><option>RENOVACIÓN</option><option>PERSONAL NUEVO</option><option>CAMBIO POR DESGASTE</option><option>PÉRDIDA / ROBO</option><option>CAMBIO DE TALLA</option><option>OTRO</option></select></label>
       </div>
-      <datalist id="dlUtiles"><option value="Fotocheck"><option value="Moñera"><option value="Collet"><option value="Chompa"><option value="Casaca"><option value="Buzo deportivo"><option value="Chaqueta logueada"><option value="Mangas"><option value="Chaleco de seguridad"><option value="Guantes de seguridad"><option value="Faja de seguridad"><option value="Polo"><option value="Mandil"><option value="Mascarilla"></datalist>
+      <div class="tabla"><table><thead><tr><th>Material del kardex</th><th>Talla</th><th class="num">Cant.</th><th class="num">Stock</th><th></th></tr></thead><tbody id="utLineas"></tbody></table></div>
+      <div><button type="button" class="btn sec chico" id="utAddLin">+ Agregar otro material</button></div>
+      <label>Observación (opcional)<input id="utObs" maxlength="120" placeholder="Ej.: Ingresó el 01/12"></label>
+      <label style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="utVarios"> <span id="utVariosTxt">Registrar la misma entrega a todos los trabajadores de la lista filtrada</span></label>
+      <p class="nota" style="margin:0">Cada material se descuenta del kardex a nombre del trabajador y se crea una hoja de cargo nueva con esta entrega.</p>
       <div class="msg" id="utMsg" style="text-align:left"></div>
     </div>
   </form>
@@ -834,6 +830,6 @@ table.lineas .x{background:none;border:0;color:var(--rojo);font-size:17px;cursor
 <datalist id="dlCargos"></datalist>
 <div id="toast" role="status" aria-live="polite"></div>
 
-<script type="module" src="app.js?v=2026.12.10b"></script>
+<script type="module" src="app.js?v=2026.12.10c"></script>
 </body>
 </html>
