@@ -324,10 +324,10 @@ table.lineas .x{background:none;border:0;color:var(--rojo);font-size:17px;cursor
 @media print{
   @page{size:A4;margin:0}
   html,body{height:auto;background:#fff}
-  .top,.side,#m-cargo .cab,#m-cargo .panel,#m-cargo .avisos,#toast{display:none!important}
+  .top,.side,#m-cargo .cab,#m-cargo .panel,#m-cargo .avisos,#gVerBox,#gAvisos,#toast{display:none!important}
   .cuerpo,.main,.mod,.cargo{display:block;padding:0;margin:0}
   .visor{overflow:visible}
-  .hoja{box-shadow:none;margin:0;break-after:page;min-height:auto;height:297mm}
+  .hoja{box-shadow:none;margin:0;break-after:page;min-height:auto;height:296mm;overflow:hidden;break-inside:avoid}
   .hoja:last-child{break-after:auto}
   .rev{color:inherit;font-weight:normal}
   .dudoso{background:none}
@@ -831,6 +831,6 @@ table.lineas .x{background:none;border:0;color:var(--rojo);font-size:17px;cursor
 <datalist id="dlCargos"></datalist>
 <div id="toast" role="status" aria-live="polite"></div>
 
-<script type="module" src="app.js?v=2026.12.10d"></script>
+<script type="module" src="app.js?v=2026.12.10e"></script>
 </body>
 </html>
