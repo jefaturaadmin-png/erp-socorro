@@ -11,7 +11,7 @@ const DOMINIO = '@erp-socorro.example.com'; // los usuarios solo escriben su nom
 const SHEET_UNIFORMES = '1VG8CztNg3nO1oB1tIUCTnVIEm0_qPuwUVl7hoVF9WWA';
 const IGV = 0.18;
 const MODELO_IA = 'gemini-3.8-flash'; // modelo vigente de Google Gemini
-const VERSION = '2026.12.10c'; // cambiarla también en index.html (app.js?v=...) para que los navegadores no usen la copia vieja
+const VERSION = '2026.12.10d'; // cambiarla también en index.html (app.js?v=...) para que los navegadores no usen la copia vieja
 const MODELOS_RETIRADOS = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash', 'gemini-2.0-flash-lite', 'gemini-1.5-flash'];
 const ROLES = ['ADMIN', 'LOGISTICA', 'COMPRAS', 'ALMACEN', 'RRHH', 'GERENCIA', 'CONSULTA'];
 // El rol LOGISTICA se guarda con ese nombre (usuarios y reglas ya creados), pero se muestra como ADMINISTRACION
@@ -2773,7 +2773,7 @@ function hojaCargo(x, hoja = 'FORM') {
   const emp = LISTAS.empresas.find(e => e.nombre === per?.empresa) || LISTAS.empresas[0] || { nombre: '', ruc: '' };
   const nombre = (per?.nombre || x.nombre).toUpperCase(), area = per?.area || x.area;
   const ents = entregasDe(x), ent = hoja !== 'FORM' ? ents.find(e => e.id === hoja) : null, nEnt = ent ? ents.indexOf(ent) + 1 : 0;
-  const prendas = ent ? ent.items.map(i => ({ n: i.n, talla: i.talla || '', cant: i.cant || 1, unidad: i.unidad || 'UND', fecha: fmtF(ent.fecha), est: ent.motivo || '' })) : (r ? r.prendas : []);
+  const prendas = ent ? ent.items.map(i => ({ n: i.n, talla: i.talla || '', cant: i.cant || 1, unidad: i.unidad || 'UND', fecha: fmtF(ent.fecha), est: i.est ?? ent.motivo ?? '' })) : (r ? r.prendas : []);
   const fEnt = ent ? fmtF(ent.fecha) : hoyTxt();
   const filas = prendas.map((p, i) => `<tr${p.dudoso ? ' class="dudoso" title="No marcó que la recibió, pero llenó fecha o estado"' : ''}><td class="c">${i + 1}</td><td contenteditable="true">${esc(p.n)}</td><td class="c" contenteditable="true">${esc(p.talla)}</td><td class="c" contenteditable="true">${esc(p.cant || 1)}</td><td class="c" contenteditable="true">${esc(p.unidad || 'UND')}</td><td class="c${p.fechaRev ? ' rev' : ''}" contenteditable="true">${esc(p.fecha)}</td><td contenteditable="true">${[p.est, p.obs].filter(Boolean).map(esc).join(' – ')}</td></tr>`).join('');
   const vac = Array.from({ length: Math.max(0, 5 - prendas.length) }, (_, i) => `<tr><td class="c">${prendas.length + i + 1}</td>${'<td contenteditable="true"></td>'.repeat(6)}</tr>`).join('');
@@ -2809,7 +2809,7 @@ function mostrarCargo(key) {
     if (r?.prendas.some(p => p.dudoso)) av.push('<div class="aviso">Algunas prendas (sombreadas) tienen fecha o estado pero no se marcó que se recibieron. Revísalas.</div>');
   } else {
     const e = ents.find(y => y.id === hoja), n = ents.indexOf(e) + 1;
-    av.push(`<div class="aviso"><b>Entrega N.º ${n} · ${fmtF(e.fecha)} · ${esc(e.motivo || '')}</b>${e.por ? ` · registró ${esc(e.por)}` : ''}<div class="extras-lista">${e.items.map(i => `<div>• <b>${esc(i.n)}</b>${i.talla ? ' talla ' + esc(i.talla) : ''} × ${esc(i.cant || 1)} ${esc(i.unidad || 'UND')}${i.movId ? ` <span class="chip ok">descontado del kardex ${esc(i.codigo || '')}</span>` : ''}</div>`).join('')}</div><div style="margin-top:6px"><button type="button" class="btn peligro chico" data-gdel="${esc(e.id)}">Quitar esta entrega</button></div></div>`);
+    av.push(`<div class="aviso"><b>Entrega N.º ${n} · ${fmtF(e.fecha)} · ${esc(e.motivo || '')}</b>${e.por ? ` · registró ${esc(e.por)}` : ''}<div class="extras-lista">${e.items.map(i => `<div>• <b>${esc(i.n)}</b>${i.talla ? ' talla ' + esc(i.talla) : ''} × ${esc(i.cant || 1)} ${esc(i.unidad || 'UND')}${i.est ? ' · ' + esc(i.est) : ''}${i.movId ? ` <span class="chip ok">descontado del kardex ${esc(i.codigo || '')}</span>` : ''}</div>`).join('')}</div><div style="margin-top:6px"><button type="button" class="btn peligro chico" data-gdel="${esc(e.id)}">Quitar esta entrega</button></div></div>`);
   }
   if (!(x.per || PERSONAL.get(x.dni))?.cargo) av.push('<div class="aviso">Falta el cargo. Escríbelo en la hoja o regístralo en Personal.</div>');
   $('gAvisos').innerHTML = av.join('');
@@ -2823,12 +2823,13 @@ $('gHoja').addEventListener('change', () => { if (gSel) { gHojaSel[gSel] = $('gH
 
 // Nueva entrega: uno o varios materiales del kardex, a uno o a varios trabajadores
 let UT = [];
-const lineaUt = () => ({ prodId: null, txt: '', talla: '', cant: 1 });
+const lineaUt = () => ({ prodId: null, txt: '', talla: '', cant: 1, est: 'NUEVO' });
 function pintarUt() {
   $('utLineas').innerHTML = UT.map((l, i) => { const p = l.prodId ? PRODUCTOS.get(l.prodId) : null; return `<tr data-i="${i}">
     <td><input data-f="prod" data-bp autocomplete="off" value="${esc(p ? etiquetaProd(p) : l.txt)}" placeholder="Escribe para buscar el material" aria-label="Material ${i + 1}" style="width:100%"></td>
     <td><input data-f="talla" style="width:64px" maxlength="10" value="${esc(l.talla)}" aria-label="Talla ${i + 1}"></td>
     <td><input data-f="cant" class="num" style="width:64px" type="number" min="1" step="1" value="${l.cant}" aria-label="Cantidad ${i + 1}"></td>
+    <td><input data-f="est" list="dlEstUt" style="width:130px" maxlength="40" value="${esc(l.est)}" aria-label="Estado / observación ${i + 1}"></td>
     <td class="num" data-c="stk">${p ? `${nq(p.stock)} ${esc(p.unidad)}` : '—'}</td>
     <td><button type="button" class="x" data-quitar aria-label="Quitar material ${i + 1}">×</button></td></tr>`; }).join('');
 }
@@ -2850,6 +2851,7 @@ $('utLineas').addEventListener('input', e => {
   if (f === 'prod') { const p = buscarProd(e.target.value); l.prodId = p?.id || null; l.txt = e.target.value; tr.querySelector('[data-c="stk"]').textContent = p ? `${nq(p.stock)} ${p.unidad}` : '—'; }
   if (f === 'talla') l.talla = limpio(e.target.value).toUpperCase();
   if (f === 'cant') l.cant = Math.max(1, num(e.target.value));
+  if (f === 'est') l.est = limpio(e.target.value).toUpperCase();
 });
 // centro de costo de la sucursal del trabajador (para la salida del kardex)
 const ccDeArea = a => { const t = norm(a); if (!t) return ''; const c = (LISTAS.codigosCC || []).find(k => norm(k.nombre) === t || norm(k.nombre).endsWith(' ' + t) || norm(k.nombre).replace(/^farmacia socorro /, '') === t); return c ? String(c.codigo) : limpio(a).toUpperCase(); };
@@ -2879,7 +2881,7 @@ $('fUtil').addEventListener('submit', async e => {
         lote.set(mref, { productoId: p.id, codigo: p.codigo, producto: p.nombre, unidad: p.unidad, fecha, ms: ms++, tipo: 'SALIDA', origen: 'CONSUMO',
           documento: `Cargo de útiles · ${motivo}`, tercero: ccDeArea(q.area), persona: q.nombre.toUpperCase(), cant: l.cant, cu: p.cProm || 0, ct: r2(l.cant * (p.cProm || 0)),
           saldoCant: 0, cProm: 0, saldoValor: 0, usuario: YO.nombre, uid: YO.uid, creado: serverTimestamp() }); ops++;
-        ent.items.push({ n: p.nombre, prodId: p.id, codigo: p.codigo, unidad: p.unidad, talla: l.talla, cant: l.cant, movId: mref.id });
+        ent.items.push({ n: p.nombre, prodId: p.id, codigo: p.codigo, unidad: p.unidad, talla: l.talla, cant: l.cant, est: l.est, movId: mref.id });
       }
       const entregas = [...(per.entregas || []), ent];
       // si la persona solo estaba en el formulario, se crea en Personal con sus datos básicos
