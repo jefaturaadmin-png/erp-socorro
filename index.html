@@ -748,7 +748,7 @@ table.lineas .x{background:none;border:0;color:var(--rojo);font-size:17px;cursor
 </dialog>
 
 <!-- Diálogo: agregar útil entregado (cargo) -->
-<dialog id="dUtil" class="dlg medio" aria-labelledby="utTit" style="width:760px">
+<dialog id="dUtil" class="dlg medio" aria-labelledby="utTit" style="width:900px">
   <form id="fUtil">
     <div class="dlg-cab"><h2 id="utTit">Nueva entrega de útiles</h2><div class="acc"><button type="submit" class="btn">Guardar entrega</button><button type="button" class="btn sec" id="utCerrar">Cancelar</button></div></div>
     <div class="dlg-cuerpo">
@@ -757,11 +757,12 @@ table.lineas .x{background:none;border:0;color:var(--rojo);font-size:17px;cursor
         <label>Fecha de entrega<input id="utFecha" type="date" required></label>
         <label>Motivo<select id="utMotivo"><option>RENOVACIÓN</option><option>PERSONAL NUEVO</option><option>CAMBIO POR DESGASTE</option><option>PÉRDIDA / ROBO</option><option>CAMBIO DE TALLA</option><option>OTRO</option></select></label>
       </div>
-      <div class="tabla"><table><thead><tr><th>Material del kardex</th><th>Talla</th><th class="num">Cant.</th><th class="num">Stock</th><th></th></tr></thead><tbody id="utLineas"></tbody></table></div>
+      <div class="tabla"><table><thead><tr><th>Material del kardex</th><th>Talla</th><th class="num">Cant.</th><th>Estado / Observación</th><th class="num">Stock</th><th></th></tr></thead><tbody id="utLineas"></tbody></table></div>
       <div><button type="button" class="btn sec chico" id="utAddLin">+ Agregar otro material</button></div>
       <label>Observación (opcional)<input id="utObs" maxlength="120" placeholder="Ej.: Ingresó el 01/12"></label>
       <label style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="utVarios"> <span id="utVariosTxt">Registrar la misma entrega a todos los trabajadores de la lista filtrada</span></label>
       <p class="nota" style="margin:0">Cada material se descuenta del kardex a nombre del trabajador y se crea una hoja de cargo nueva con esta entrega.</p>
+      <datalist id="dlEstUt"><option>NUEVO</option><option>USADO</option><option>BUENO</option><option>REGULAR</option><option>REPUESTO</option></datalist>
       <div class="msg" id="utMsg" style="text-align:left"></div>
     </div>
   </form>
@@ -830,6 +831,6 @@ table.lineas .x{background:none;border:0;color:var(--rojo);font-size:17px;cursor
 <datalist id="dlCargos"></datalist>
 <div id="toast" role="status" aria-live="polite"></div>
 
-<script type="module" src="app.js?v=2026.12.10c"></script>
+<script type="module" src="app.js?v=2026.12.10d"></script>
 </body>
 </html>
