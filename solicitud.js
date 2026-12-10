@@ -12,7 +12,18 @@ const norm = s => limpio(s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '
 const hoy = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
 const db = getFirestore(initializeApp(firebaseConfig));
-let CAT = [], CENTROS = [];
+let CAT = [], CENTROS = [], BLOQ = null;
+// Bloqueo puesto por administración: cerrado a mano o dentro de un cierre programado
+const fmtFH = ms => new Date(ms).toLocaleString('es-PE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+function estadoBloqueo(b, ahora = Date.now()) {
+  if (b?.manual) return { cerrado: true, motivo: b.mensaje || '', hasta: null };
+  const p = (b?.periodos || []).find(x => x.desde <= ahora && ahora < x.hasta);
+  return p ? { cerrado: true, motivo: p.motivo || '', hasta: p.hasta } : { cerrado: false };
+}
+function mostrarCerrado(e) {
+  $('fSol').hidden = true; $('carga').hidden = false; $('carga').className = 'aviso cerrado';
+  $('carga').innerHTML = `<b>🔒 Las solicitudes de materiales están cerradas por el momento.</b><br>${e.hasta ? `Se abrirán el <b>${fmtFH(e.hasta)}</b>` : 'Administración avisará cuando se vuelvan a abrir.'}${e.motivo ? `<br>Motivo: ${esc(e.motivo)}` : ''}`;
+}
 const etq = p => `${p.n}`;
 // Dos cuadros en la misma página: útiles de escritorio arriba y materiales de limpieza abajo
 const BLOQUES = [...document.querySelectorAll('.bloque')];
@@ -35,7 +46,7 @@ async function iniciar() {
   try {
     const s = await getDoc(doc(db, 'publico', 'catalogo'));
     const d = s.exists() ? s.data() : {};
-    CAT = d.items || []; CENTROS = d.centros || [];
+    CAT = d.items || []; CENTROS = d.centros || []; BLOQ = d.bloqueo || null;
     // Si el catálogo todavía no tiene los centros de costo oficiales (código · sucursal), se usan los del sistema
     if (CENTROS.filter(c => /^\d+$/.test(c.v) && c.t !== c.v).length < 2) CENTROS = CENTROS_COSTO.map(c => ({ v: c.codigo, t: `${c.codigo} · ${c.nombre}` }));
   } catch (e) { $('carga').className = 'aviso error'; $('carga').textContent = 'No se pudo conectar. Revisa tu internet y vuelve a cargar la página.'; return; }
@@ -43,7 +54,11 @@ async function iniciar() {
   try { const g = localStorage.getItem('solicitud-datos'); if (g) { const x = JSON.parse(g); if (x.centro) $('sCentro').value = x.centro; if (x.nombre) $('sNombre').value = x.nombre; } } catch (e) { }
   ponerFecha();
   limpiarBloques();
+  const e = estadoBloqueo(BLOQ); if (e.cerrado) return mostrarCerrado(e);
   $('carga').hidden = true; $('fSol').hidden = false;
+  // aviso si hay un cierre programado en los próximos 3 días
+  const prox = (BLOQ?.periodos || []).filter(p => p.desde > Date.now() && p.desde - Date.now() < 3 * 864e5).sort((a, b) => a.desde - b.desde)[0];
+  if (prox) { $('sOk').hidden = false; $('sOk').className = 'aviso'; $('sOk').innerHTML = `Aviso: las solicitudes se cerrarán del <b>${fmtFH(prox.desde)}</b> al <b>${fmtFH(prox.hasta)}</b>${prox.motivo ? ` (${esc(prox.motivo)})` : ''}. Envía tu pedido antes.`; }
 }
 
 BLOQUES.forEach(b => {
@@ -151,6 +166,7 @@ $('fSol').addEventListener('submit', async e => {
   const centro = $('sCentro').value, nombre = limpio($('sNombre').value).toUpperCase(), fecha = hoy(); // siempre la fecha del día en que se envía
   const pedidos = BLOQUES.map(b => ({ tipo: b.dataset.tipo, items: leerBloque(b) })).filter(x => x.items.length);
   const limpiarItems = l => l.map(({ _inp, _ok, ...i }) => i);
+  try { const s = await getDoc(doc(db, 'publico', 'catalogo')); const e = estadoBloqueo(s.exists() ? s.data().bloqueo : null); if (e.cerrado) { mostrarCerrado(e); window.scrollTo({ top: 0, behavior: 'smooth' }); return; } } catch (e2) { }
   if (!centro) return msg('Elige tu sucursal o centro de costo.');
   if (nombre.length < 3) return msg('Escribe tu nombre.');
   if (!pedidos.length) return msg('Escribe al menos un material en útiles de escritorio o en materiales de limpieza.');
@@ -185,7 +201,7 @@ $('fSol').addEventListener('submit', async e => {
     try {
       localStorage.setItem('solicitud-datos', JSON.stringify({ centro, nombre }));
     } catch (e2) { }
-    $('sOk').hidden = false;
+    $('sOk').hidden = false; $('sOk').className = 'aviso ok';
     $('sOk').innerHTML = `<b>${hechos.map(h => `Solicitud N.º ${h.numero} (${h.tipo === 'LIMPIEZA' ? 'limpieza' : 'escritorio'})`).join(' y ')} enviada${hechos.length > 1 ? 's' : ''}.</b> Administración ya la${hechos.length > 1 ? 's' : ''} puede ver. Guarda ${hechos.length > 1 ? 'estos números' : 'este número'} para cualquier consulta.`;
     window.scrollTo({ top: 0, behavior: 'smooth' });
     }

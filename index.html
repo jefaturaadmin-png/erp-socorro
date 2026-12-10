@@ -224,6 +224,12 @@ table.lineas .x{background:none;border:0;color:var(--rojo);font-size:17px;cursor
 .persona:hover{background:var(--suave2)}
 .persona.sel{background:var(--suave);box-shadow:inset 3px 0 var(--marca)}
 .persona b{font-size:13px}.persona small{color:var(--gris)}
+.bloq-per{display:flex;gap:10px;align-items:center;font-size:13px;padding:6px 0;border-top:1px dashed var(--borde)}
+.bloq-per .act{color:var(--rojo);font-weight:bold}
+.chip.ok{background:var(--ok-f);color:var(--ok)}
+.hoja tr.extra td{background:#f1f8f3}
+.extras-lista{display:flex;flex-direction:column;gap:4px;margin-top:6px}
+.extras-lista div{display:flex;gap:8px;align-items:center;font-size:12.5px}
 .chip{display:inline-block;font-size:11px;padding:1px 7px;border-radius:10px;background:var(--rojo-f);color:var(--rojo);margin-left:6px;font-weight:normal}
 .visor{overflow:auto;min-width:0}
 .hoja{width:210mm;min-height:297mm;margin:0 auto 16px;background:#fff;padding:14mm 16mm;box-shadow:0 1px 4px rgba(0,0,0,.14);color:#000;font-size:10.5pt;line-height:1.35}
@@ -430,6 +436,13 @@ table.lineas .x{background:none;border:0;color:var(--rojo);font-size:17px;cursor
         <div class="cab"><div><h2>Solicitudes de sucursales</h2><p class="nota">Pedidos de materiales que envía cada sucursal. Al atender una solicitud, la entrega se registra sola como salida en el kardex.</p></div>
           <div class="acc"><button class="btn sec" type="button" id="solXlsE" title="Todas las solicitudes pendientes de útiles de escritorio">Excel pendientes · Escritorio</button><button class="btn sec" type="button" id="solXlsL" title="Todas las solicitudes pendientes de materiales de limpieza">Excel pendientes · Limpieza</button><button class="btn sec" type="button" id="solCsv">Exportar lista</button></div></div>
         <div class="aviso" id="solLink"></div>
+        <div class="filtros" id="solBloq" style="align-items:center">
+          <div style="flex:1;min-width:240px"><div class="nota" style="margin:0">Recepción de solicitudes</div><div id="solBloqEstado"></div></div>
+          <button class="btn peligro" type="button" id="solCerrarYa">🔒 Cerrar ahora</button>
+          <button class="btn" type="button" id="solAbrirYa">🔓 Abrir ahora</button>
+          <button class="btn sec" type="button" id="solProgramar">+ Programar cierre</button>
+          <div id="solBloqLista" style="flex-basis:100%"></div>
+        </div>
         <div class="filtros">
           <label>Estado<select id="solEstado"><option value="PENDIENTE">Pendientes</option><option value="ATENDIDA">Entregadas</option><option value="RECHAZADA">Rechazadas</option><option value="">Todas (del mes)</option></select></label>
           <label>Tipo<select id="solTipo"><option value="">Escritorio y limpieza</option><option value="ESCRITORIO">Útiles de escritorio</option><option value="LIMPIEZA">Materiales de limpieza</option></select></label>
@@ -476,7 +489,7 @@ table.lineas .x{background:none;border:0;color:var(--rojo);font-size:17px;cursor
       <!-- Cargo de entrega -->
       <section id="m-cargo" class="mod" hidden>
         <div class="cab"><div><h2>Cargo de entrega de útiles de trabajo</h2><p class="nota">Toma el personal de RR. HH. y lo que respondió en el formulario de uniformes. Haz clic en la hoja para corregir antes de imprimir.</p></div>
-          <div class="acc"><button class="btn" type="button" id="gImprimir" disabled>Imprimir cargo</button><button class="btn sec" type="button" id="gTodos" disabled>Imprimir todos</button><button class="btn sec" type="button" id="gRecargar">Actualizar respuestas</button></div></div>
+          <div class="acc"><button class="btn sec" type="button" id="gAgregar" disabled title="Registrar un útil entregado (fotocheck, chompa…) a este trabajador">+ Agregar útil entregado</button><button class="btn" type="button" id="gImprimir" disabled>Imprimir cargo</button><button class="btn sec" type="button" id="gTodos" disabled>Imprimir todos</button><button class="btn sec" type="button" id="gRecargar">Actualizar respuestas</button></div></div>
         <div class="cargo">
           <div class="panel">
             <input type="search" id="gQ" placeholder="Nombre o DNI" aria-label="Buscar trabajador">
@@ -485,6 +498,7 @@ table.lineas .x{background:none;border:0;color:var(--rojo);font-size:17px;cursor
             <div class="lista" id="gLista"></div>
           </div>
           <div class="visor">
+            <div class="filtros" id="gVerBox" hidden style="padding:8px 12px"><label style="min-width:0">Qué sale en la hoja<select id="gVer"><option value="TODO">Todo: formulario + entregas adicionales</option><option value="EXTRA">Solo las entregas adicionales</option><option value="HOY">Solo lo entregado hoy</option></select></label><div class="nota" id="gExtrasTxt" style="align-self:center"></div></div>
             <div class="avisos" id="gAvisos"></div>
             <div id="gHojas"><div class="hoja" style="display:flex;align-items:center;justify-content:center;color:#888">Selecciona un trabajador de la lista.</div></div>
           </div>
@@ -717,6 +731,46 @@ table.lineas .x{background:none;border:0;color:var(--rojo);font-size:17px;cursor
   </div>
 </dialog>
 
+<!-- Diálogo: programar cierre de solicitudes -->
+<dialog id="dBloq" class="dlg medio" aria-labelledby="bqTit">
+  <form id="fBloq">
+    <div class="dlg-cab"><h2 id="bqTit">Programar cierre de solicitudes</h2><div class="acc"><button type="submit" class="btn">Guardar</button><button type="button" class="btn sec" id="bqCerrar">Cancelar</button></div></div>
+    <div class="dlg-cuerpo">
+      <p class="nota" style="margin:0">Entre estas fechas y horas las sucursales no podrán enviar solicitudes. Al terminar, el formulario se abre solo.</p>
+      <div class="g2">
+        <label>Cerrar desde<input id="bqDesde" type="datetime-local" required></label>
+        <label>Abrir otra vez el<input id="bqHasta" type="datetime-local" required></label>
+        <label class="s2">Motivo (lo verán las sucursales)<input id="bqMotivo" maxlength="150" placeholder="Ej.: Cierre de inventario de fin de mes"></label>
+      </div>
+      <div class="msg" id="bqMsg" style="text-align:left"></div>
+    </div>
+  </form>
+</dialog>
+
+<!-- Diálogo: agregar útil entregado (cargo) -->
+<dialog id="dUtil" class="dlg medio" aria-labelledby="utTit">
+  <form id="fUtil">
+    <div class="dlg-cab"><h2 id="utTit">Agregar útil entregado</h2><div class="acc"><button type="submit" class="btn">Guardar</button><button type="button" class="btn sec" id="utCerrar">Cancelar</button></div></div>
+    <div class="dlg-cuerpo">
+      <div class="aviso" id="utPara"></div>
+      <div class="g2">
+        <label class="s2">Útil entregado<input id="utNombre" list="dlUtiles" required maxlength="80" placeholder="Ej.: Fotocheck"></label>
+        <label class="s2">Material del kardex que se descuenta (opcional)<input id="utProd" data-bp autocomplete="off" placeholder="Escribe para buscar: si lo eliges, se registra la salida del kardex"></label>
+        <div class="s2 nota" id="utStock"></div>
+        <label>Talla (opcional)<input id="utTalla" maxlength="10"></label>
+        <label>Cantidad<input id="utCant" type="number" min="1" step="1" value="1" required></label>
+        <label>Unidad<input id="utUnidad" value="UND" maxlength="15"></label>
+        <label>Fecha de entrega<input id="utFecha" type="date" required></label>
+        <label class="s2">Motivo<select id="utMotivo"><option>RENOVACIÓN</option><option>PERSONAL NUEVO</option><option>CAMBIO POR DESGASTE</option><option>PÉRDIDA / ROBO</option><option>CAMBIO DE TALLA</option><option>OTRO</option></select></label>
+        <label class="s2">Estado / observación (opcional)<input id="utObs" maxlength="120" placeholder="Ej.: Nuevo"></label>
+        <label class="s2" style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="utVarios"> <span id="utVariosTxt">Registrar también a todos los trabajadores de la lista filtrada</span></label>
+      </div>
+      <datalist id="dlUtiles"><option value="Fotocheck"><option value="Moñera"><option value="Collet"><option value="Chompa"><option value="Casaca"><option value="Buzo deportivo"><option value="Chaqueta logueada"><option value="Mangas"><option value="Chaleco de seguridad"><option value="Guantes de seguridad"><option value="Faja de seguridad"><option value="Polo"><option value="Mandil"><option value="Mascarilla"></datalist>
+      <div class="msg" id="utMsg" style="text-align:left"></div>
+    </div>
+  </form>
+</dialog>
+
 <!-- Diálogo: unir productos duplicados -->
 <dialog id="dUnir" class="dlg medio" aria-labelledby="unTit">
   <form id="fUnir">
@@ -780,6 +834,6 @@ table.lineas .x{background:none;border:0;color:var(--rojo);font-size:17px;cursor
 <datalist id="dlCargos"></datalist>
 <div id="toast" role="status" aria-live="polite"></div>
 
-<script type="module" src="app.js?v=2026.12.04c"></script>
+<script type="module" src="app.js?v=2026.12.10b"></script>
 </body>
 </html>

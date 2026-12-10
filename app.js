@@ -11,7 +11,7 @@ const DOMINIO = '@erp-socorro.example.com'; // los usuarios solo escriben su nom
 const SHEET_UNIFORMES = '1VG8CztNg3nO1oB1tIUCTnVIEm0_qPuwUVl7hoVF9WWA';
 const IGV = 0.18;
 const MODELO_IA = 'gemini-3.8-flash'; // modelo vigente de Google Gemini
-const VERSION = '2026.12.04c'; // cambiarla también en index.html (app.js?v=...) para que los navegadores no usen la copia vieja
+const VERSION = '2026.12.10b'; // cambiarla también en index.html (app.js?v=...) para que los navegadores no usen la copia vieja
 const MODELOS_RETIRADOS = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash', 'gemini-2.0-flash-lite', 'gemini-1.5-flash'];
 const ROLES = ['ADMIN', 'LOGISTICA', 'COMPRAS', 'ALMACEN', 'RRHH', 'GERENCIA', 'CONSULTA'];
 // El rol LOGISTICA se guarda con ese nombre (usuarios y reglas ya creados), pero se muestra como ADMINISTRACION
@@ -1672,7 +1672,7 @@ function sincronizarCatalogo() {
       const txt = JSON.stringify(datos);
       if (catPublicado === null) { const s = await getDoc(doc(db, 'publico', 'catalogo')); catPublicado = s.exists() ? JSON.stringify({ items: s.data().items || [], centros: s.data().centros || [] }) : ''; }
       if (txt === catPublicado) return;
-      await setDoc(doc(db, 'publico', 'catalogo'), { ...datos, actMs: Date.now() });
+      await setDoc(doc(db, 'publico', 'catalogo'), { ...datos, actMs: Date.now() }, { merge: true });
       catPublicado = txt;
     } catch (e) { console.warn('catálogo público', e); }
   }, 2500);
@@ -1680,10 +1680,78 @@ function sincronizarCatalogo() {
 const urlSolicitud = () => new URL('solicitud.html', location.href.split('#')[0]).href;
 
 const SOLS = { lista: [] };
+/* Bloqueo de solicitudes: cerrar ahora, abrir ahora o programar cierres (fecha y hora). Lo lee la página de las sucursales. */
+let BLOQ = { manual: false, mensaje: '', periodos: [] };
+const fmtFH = ms => new Date(ms).toLocaleString('es-PE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+function estadoBloqueo(b, ahora = Date.now()) {
+  if (b?.manual) return { cerrado: true, motivo: b.mensaje || '', hasta: null };
+  const p = (b?.periodos || []).find(x => x.desde <= ahora && ahora < x.hasta);
+  return p ? { cerrado: true, motivo: p.motivo || '', hasta: p.hasta } : { cerrado: false };
+}
+async function cargarBloqueo() {
+  try { const s = await getDoc(doc(db, 'publico', 'catalogo')); BLOQ = { manual: false, mensaje: '', periodos: [], ...(s.exists() ? s.data().bloqueo || {} : {}) }; } catch (e) { }
+  pintarBloqueo();
+}
+async function guardarBloqueo(b, txt) {
+  BLOQ = b; await setDoc(doc(db, 'publico', 'catalogo'), { bloqueo: b }, { merge: true }); pintarBloqueo(); if (txt) toast(txt);
+}
+function pintarBloqueo() {
+  const ahora = Date.now(), e = estadoBloqueo(BLOQ, ahora), op = puede('kardex');
+  BLOQ.periodos = (BLOQ.periodos || []).filter(p => p.hasta > ahora - 7 * 864e5); // los vencidos hace más de 7 días se ocultan
+  $('solBloqEstado').innerHTML = e.cerrado
+    ? `<b style="color:var(--rojo)">🔒 CERRADA</b> · las sucursales no pueden enviar solicitudes${e.hasta ? ` hasta el <b>${fmtFH(e.hasta)}</b>` : ' hasta que pulses “Abrir ahora”'}${e.motivo ? ` · “${esc(e.motivo)}”` : ''}`
+    : '<b style="color:var(--ok)">🔓 ABIERTA</b> · las sucursales pueden enviar solicitudes';
+  $('solCerrarYa').hidden = !op || BLOQ.manual; $('solAbrirYa').hidden = !op || !e.cerrado; $('solProgramar').hidden = !op;
+  const pers = BLOQ.periodos.slice().sort((a, b) => a.desde - b.desde);
+  $('solBloqLista').innerHTML = pers.length ? '<div class="nota" style="margin:4px 0 0">Cierres programados:</div>' + pers.map(p => {
+    const act = p.desde <= ahora && ahora < p.hasta, pas = p.hasta <= ahora;
+    return `<div class="bloq-per"><span class="${act ? 'act' : ''}">${act ? '🔒 EN CURSO' : pas ? '✔ terminado' : '🕒 programado'}</span><span>del <b>${fmtFH(p.desde)}</b> al <b>${fmtFH(p.hasta)}</b></span>${p.motivo ? `<span class="nota">“${esc(p.motivo)}”</span>` : ''}${op ? `<button type="button" class="tk-ic peligro" data-bqdel="${esc(p.id)}" title="Quitar este cierre" aria-label="Quitar">×</button>` : ''}</div>`;
+  }).join('') : '';
+}
+$('solCerrarYa').addEventListener('click', async () => {
+  const m = prompt('Motivo del cierre (lo verán las sucursales; puedes dejarlo vacío):', ''); if (m === null) return;
+  try { await guardarBloqueo({ ...BLOQ, manual: true, mensaje: limpio(m) }, 'Solicitudes cerradas: las sucursales ya no pueden enviar.'); } catch (err) { toast(errorTexto(err), true); }
+});
+$('solAbrirYa').addEventListener('click', async () => {
+  const ahora = Date.now();
+  // abre ya: quita el cierre manual y termina el cierre programado que esté en curso
+  const periodos = (BLOQ.periodos || []).map(p => p.desde <= ahora && ahora < p.hasta ? { ...p, hasta: ahora } : p);
+  try { await guardarBloqueo({ ...BLOQ, manual: false, mensaje: '', periodos }, 'Solicitudes abiertas: las sucursales ya pueden enviar.'); } catch (err) { toast(errorTexto(err), true); }
+});
+$('solProgramar').addEventListener('click', () => {
+  $('fBloq').reset(); $('bqMsg').textContent = '';
+  const iso = d => new Date(d.getTime() - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 16);
+  const ma = new Date(); ma.setDate(ma.getDate() + 1); ma.setHours(8, 0, 0, 0);
+  const pa = new Date(ma); pa.setDate(pa.getDate() + 1);
+  $('bqDesde').value = iso(ma); $('bqHasta').value = iso(pa);
+  $('dBloq').showModal();
+});
+$('bqCerrar').addEventListener('click', () => $('dBloq').close());
+$('fBloq').addEventListener('submit', async e => {
+  e.preventDefault();
+  const desde = new Date($('bqDesde').value).getTime(), hasta = new Date($('bqHasta').value).getTime();
+  if (!desde || !hasta) return $('bqMsg').textContent = 'Elige las dos fechas y horas.';
+  if (hasta <= desde) return $('bqMsg').textContent = 'La fecha para abrir debe ser después de la de cierre.';
+  if (hasta <= Date.now()) return $('bqMsg').textContent = 'Ese periodo ya pasó.';
+  const b = e.submitter; ocupado(b, true, 'Guardando…');
+  try {
+    await guardarBloqueo({ ...BLOQ, periodos: [...(BLOQ.periodos || []), { id: 'b' + Date.now().toString(36), desde, hasta, motivo: limpio($('bqMotivo').value) }] }, `Cierre programado del ${fmtFH(desde)} al ${fmtFH(hasta)}.`);
+    $('dBloq').close();
+  } catch (err) { $('bqMsg').textContent = errorTexto(err); }
+  ocupado(b, false);
+});
+$('solBloqLista').addEventListener('click', async e => {
+  const b = e.target.closest('[data-bqdel]'); if (!b) return;
+  const p = (BLOQ.periodos || []).find(x => x.id === b.dataset.bqdel); if (!p) return;
+  if (!confirm(`¿Quitar el cierre del ${fmtFH(p.desde)} al ${fmtFH(p.hasta)}?`)) return;
+  try { await guardarBloqueo({ ...BLOQ, periodos: BLOQ.periodos.filter(x => x.id !== p.id) }, 'Cierre quitado.'); } catch (err) { toast(errorTexto(err), true); }
+});
+
 function abrirSolicitudes() {
   $('solLink').innerHTML = `<b>Enlace para las sucursales</b> (no necesita usuario ni contraseña): <a href="${esc(urlSolicitud())}" target="_blank" rel="noopener">${esc(urlSolicitud())}</a> <button type="button" class="btn sec chico" id="solCopiar">Copiar enlace</button>`;
   $('solCopiar').addEventListener('click', async () => { try { await navigator.clipboard.writeText(urlSolicitud()); toast('Enlace copiado. Envíalo a las sucursales.'); } catch (e) { prompt('Copia este enlace:', urlSolicitud()); } });
   sincronizarCatalogo();
+  cargarBloqueo();
   cargarSolicitudes();
 }
 async function cargarSolicitudes() {
@@ -2684,7 +2752,7 @@ function armarListaCargo() {
 function filtrarCargo() { const q = norm($('gQ').value), s = $('gSuc').value; return gLista.filter(x => (!s || x.area === s) && (!q || norm(x.nombre).includes(q) || (x.dni || '').includes(q))); }
 function pintarListaCargo() {
   const l = filtrarCargo();
-  $('gLista').innerHTML = l.length ? l.map(x => { const n = x.uni ? (UNI_RESP.get(x.uni) || []).length : 0; return `<div class="persona${x.key === gSel ? ' sel' : ''}" data-k="${esc(x.key)}" tabindex="0" role="button"><b>${esc(x.nombre)}${n > 1 ? `<span class="chip">${n} respuestas</span>` : ''}</b><small>DNI ${esc(x.dni)} · ${esc(x.area)}${x.uni ? '' : ' · sin formulario'}</small></div>`; }).join('') : '<div class="vacio">Nadie coincide.</div>';
+  $('gLista').innerHTML = l.length ? l.map(x => { const n = x.uni ? (UNI_RESP.get(x.uni) || []).length : 0; return `<div class="persona${x.key === gSel ? ' sel' : ''}" data-k="${esc(x.key)}" tabindex="0" role="button"><b>${esc(x.nombre)}${n > 1 ? `<span class="chip">${n} respuestas</span>` : ''}${extrasDe(x).length ? `<span class="chip ok">+${extrasDe(x).length} entregado</span>` : ''}</b><small>DNI ${esc(x.dni)} · ${esc(x.area)}${x.uni ? '' : ' · sin formulario'}</small></div>`; }).join('') : '<div class="vacio">Nadie coincide.</div>';
   $('gTodos').disabled = !l.length; $('gTodos').textContent = `Imprimir todos (${l.length})`;
 }
 $('gQ').addEventListener('input', pintarListaCargo); $('gSuc').addEventListener('change', pintarListaCargo);
@@ -2694,12 +2762,16 @@ const hoyTxt = () => fmtF(hoyISO());
 function campoH(k, v, o = {}) { return `<div class="campo${o.full ? ' full' : ''}"><span class="k">${k}:</span><span class="v"${o.ro ? '' : ' contenteditable="true"'}${o.id ? ` data-guardar="${o.id}"` : ''}>${esc(v)}</span></div>`; }
 const guardado = k => { try { return localStorage.getItem('erp_' + k) || ''; } catch (e) { return ''; } };
 document.addEventListener('input', e => { const k = e.target.dataset?.guardar; if (k) try { localStorage.setItem('erp_' + k, e.target.textContent.trim()); } catch (er) { } });
+// Entregas adicionales registradas en el ERP (fotocheck, chompa…): se guardan en el trabajador, en Personal
+const extrasDe = x => [...((x.per || PERSONAL.get(x.dni))?.entregas || [])].sort((a, b) => (a.fecha || '').localeCompare(b.fecha || '') || a.ms - b.ms);
 function respDe(x) { if (!x.uni) return null; const l = UNI_RESP.get(x.uni) || []; return l[Math.min(gRespIdx[x.key] || 0, l.length - 1)] || null; }
 function hojaCargo(x) {
   const r = respDe(x), per = x.per || PERSONAL.get(x.dni);
   const emp = LISTAS.empresas.find(e => e.nombre === per?.empresa) || LISTAS.empresas[0] || { nombre: '', ruc: '' };
-  const nombre = (per?.nombre || x.nombre).toUpperCase(), area = per?.area || x.area, prendas = r ? r.prendas : [];
-  const filas = prendas.map((p, i) => `<tr${p.dudoso ? ' class="dudoso" title="No marcó que la recibió, pero llenó fecha o estado"' : ''}><td class="c">${i + 1}</td><td contenteditable="true">${esc(p.n)}</td><td class="c" contenteditable="true">${esc(p.talla)}</td><td class="c" contenteditable="true">1</td><td class="c" contenteditable="true">UND</td><td class="c${p.fechaRev ? ' rev' : ''}" contenteditable="true">${esc(p.fecha)}</td><td contenteditable="true">${[p.est, p.obs].filter(Boolean).map(esc).join(' – ')}</td></tr>`).join('');
+  const nombre = (per?.nombre || x.nombre).toUpperCase(), area = per?.area || x.area, ver = $('gVer').value;
+  const extras = extrasDe(x).filter(e => ver !== 'HOY' || e.fecha === hoyISO()).map(e => ({ n: e.n, talla: e.talla || '', cant: e.cant || 1, unidad: e.unidad || 'UND', fecha: fmtF(e.fecha), est: [e.motivo, e.obs].filter(Boolean).join(' – '), obs: '', extra: true }));
+  const prendas = [...(ver === 'TODO' && r ? r.prendas : []), ...extras];
+  const filas = prendas.map((p, i) => `<tr${p.dudoso ? ' class="dudoso" title="No marcó que la recibió, pero llenó fecha o estado"' : p.extra ? ' class="extra" title="Entrega adicional registrada en el ERP"' : ''}><td class="c">${i + 1}</td><td contenteditable="true">${esc(p.n)}</td><td class="c" contenteditable="true">${esc(p.talla)}</td><td class="c" contenteditable="true">${esc(p.cant || 1)}</td><td class="c" contenteditable="true">${esc(p.unidad || 'UND')}</td><td class="c${p.fechaRev ? ' rev' : ''}" contenteditable="true">${esc(p.fecha)}</td><td contenteditable="true">${[p.est, p.obs].filter(Boolean).map(esc).join(' – ')}</td></tr>`).join('');
   const vac = Array.from({ length: Math.max(0, 5 - prendas.length) }, (_, i) => `<tr><td class="c">${prendas.length + i + 1}</td>${'<td contenteditable="true"></td>'.repeat(6)}</tr>`).join('');
   return `<section class="hoja">
     <div class="enc"><img src="logo.png" alt=""><div class="t"><h2>CARGO DE ENTREGA DE ÚTILES DE TRABAJO</h2><div class="sub">${esc(emp.nombre)}${emp.ruc ? ' · RUC ' + esc(emp.ruc) : ''}</div></div><div class="cod">${r ? 'Resp. ' + esc(r.tsTxt.split(' ')[0]) : ''}</div></div>
@@ -2726,13 +2798,91 @@ function mostrarCargo(key) {
   if (r?.prendas.some(p => p.fechaRev)) av.push('<div class="aviso">Hay fechas imposibles o futuras (en rojo). Corrígelas haciendo clic sobre ellas.</div>');
   if (r?.prendas.some(p => p.dudoso)) av.push('<div class="aviso">Algunas prendas (sombreadas) tienen fecha o estado pero no se marcó que se recibieron. Revísalas.</div>');
   if (!(x.per || PERSONAL.get(x.dni))?.cargo) av.push('<div class="aviso">Falta el cargo. Escríbelo en la hoja o regístralo en Personal.</div>');
+  const ex = extrasDe(x);
+  if (ex.length) av.push(`<div class="aviso"><b>Entregas adicionales registradas (${ex.length}):</b><div class="extras-lista">${ex.map(e => `<div>• ${fmtF(e.fecha)} · <b>${esc(e.n)}</b>${e.talla ? ' talla ' + esc(e.talla) : ''} × ${esc(e.cant || 1)} ${esc(e.unidad || 'UND')} · ${esc(e.motivo || '')}${e.obs ? ' · ' + esc(e.obs) : ''}${e.movId ? ` <span class="chip ok">descontado del kardex ${esc(e.codigo || '')}</span>` : ''} <button type="button" class="tk-ic peligro" data-gdel="${esc(e.id)}" title="Quitar esta entrega" aria-label="Quitar">×</button></div>`).join('')}</div></div>`);
   $('gAvisos').innerHTML = av.join('');
+  $('gAgregar').disabled = false; $('gVerBox').hidden = false;
+  $('gExtrasTxt').textContent = ex.length ? `${ex.length} entrega(s) adicional(es)` : 'Sin entregas adicionales';
   const s = $('gResp'); if (s) s.onchange = () => { gRespIdx[key] = +s.value; mostrarCargo(key); };
   $('gImprimir').disabled = false;
 }
 $('gImprimir').addEventListener('click', () => window.print());
+$('gVer').addEventListener('change', () => { if (gSel) mostrarCargo(gSel); });
+// Registrar un útil entregado a uno o a varios trabajadores
+$('gAgregar').addEventListener('click', () => {
+  const x = gLista.find(y => y.key === gSel); if (!x) return;
+  $('fUtil').reset(); $('utFecha').value = hoyISO(); $('utCant').value = 1; $('utUnidad').value = 'UND'; $('utMsg').textContent = ''; $('utStock').textContent = '';
+  const n = filtrarCargo().length;
+  $('utPara').innerHTML = `Para: <b>${esc(x.nombre)}</b> · DNI ${esc(x.dni)} · ${esc(x.area)}`;
+  $('utVariosTxt').textContent = `Registrar también a todos los trabajadores de la lista filtrada (${n}${$('gSuc').value ? ' de ' + $('gSuc').value : ''})`;
+  $('utVarios').parentElement.hidden = n <= 1;
+  $('dUtil').showModal(); $('utNombre').focus();
+});
+$('utCerrar').addEventListener('click', () => $('dUtil').close());
+// al elegir el material del kardex se completa el útil y la unidad, y se ve el stock
+$('utProd').addEventListener('input', () => {
+  const p = buscarProd($('utProd').value);
+  $('utStock').innerHTML = p ? `Stock en kardex: <b>${nq(p.stock)} ${esc(p.unidad)}</b> · se registrará una salida por cada trabajador.` : '';
+  if (p) { if (!limpio($('utNombre').value)) $('utNombre').value = p.nombre; $('utUnidad').value = p.unidad || 'UND'; }
+});
+// centro de costo de la sucursal del trabajador (para la salida del kardex)
+const ccDeArea = a => { const t = norm(a); if (!t) return ''; const c = (LISTAS.codigosCC || []).find(k => norm(k.nombre) === t || norm(k.nombre).endsWith(' ' + t) || norm(k.nombre).replace(/^farmacia socorro /, '') === t); return c ? String(c.codigo) : limpio(a).toUpperCase(); };
+$('fUtil').addEventListener('submit', async e => {
+  e.preventDefault();
+  const x = gLista.find(y => y.key === gSel); if (!x) return;
+  const nombreUtil = limpio($('utNombre').value); if (!nombreUtil) return $('utMsg').textContent = 'Escribe el útil entregado.';
+  const quienes = $('utVarios').checked ? filtrarCargo() : [x];
+  if (quienes.length > 1 && !confirm(`Se registrará “${nombreUtil}” a ${quienes.length} trabajadores. ¿Continuar?`)) return;
+  const sinDni = quienes.filter(q => !/^\d{8}$/.test(q.dni || ''));
+  if (sinDni.length === quienes.length) return $('utMsg').textContent = 'Este trabajador no tiene DNI válido; regístralo primero en Personal.';
+  const prod = limpio($('utProd').value) ? buscarProd($('utProd').value) : null;
+  if (limpio($('utProd').value) && !prod) return $('utMsg').textContent = 'Elige el material del kardex de la lista (o deja el campo vacío para no descontar).';
+  const validos = quienes.filter(q => /^\d{8}$/.test(q.dni || ''));
+  if (prod && num($('utCant').value) * validos.length > prod.stock + 1e-9) return $('utMsg').textContent = `No alcanza el stock: hay ${nq(prod.stock)} ${prod.unidad} de ${prod.nombre} y se necesitan ${nq(num($('utCant').value) * validos.length)}.`;
+  const b = e.submitter; ocupado(b, true, 'Guardando…');
+  try {
+    const base = { n: nombreUtil, talla: limpio($('utTalla').value).toUpperCase(), cant: Math.max(1, num($('utCant').value)), unidad: limpio($('utUnidad').value).toUpperCase() || 'UND', fecha: $('utFecha').value, motivo: $('utMotivo').value, obs: limpio($('utObs').value), por: YO.nombre };
+    let lote = writeBatch(db), n = 0, ms = Date.now();
+    for (const q of quienes.filter(q => /^\d{8}$/.test(q.dni || ''))) {
+      const per = PERSONAL.get(q.dni) || {}, ent = { ...base, id: 'e' + (ms++).toString(36), ms };
+      if (prod) { // salida del kardex a nombre del trabajador (el costo y los saldos se recalculan después)
+        const mref = doc(collection(db, 'movimientos'));
+        lote.set(mref, { productoId: prod.id, codigo: prod.codigo, producto: prod.nombre, unidad: prod.unidad, fecha: base.fecha, ms: ms++, tipo: 'SALIDA', origen: 'CONSUMO',
+          documento: `Cargo de útiles · ${base.motivo}`, tercero: ccDeArea(q.area), persona: q.nombre.toUpperCase(), cant: base.cant, cu: prod.cProm || 0, ct: r2(base.cant * (prod.cProm || 0)),
+          saldoCant: 0, cProm: 0, saldoValor: 0, usuario: YO.nombre, uid: YO.uid, creado: serverTimestamp() });
+        Object.assign(ent, { prodId: prod.id, codigo: prod.codigo, movId: mref.id });
+      }
+      const entregas = [...(per.entregas || []), ent];
+      // si la persona solo estaba en el formulario, se crea en Personal con sus datos básicos
+      const datos = PERSONAL.has(q.dni) ? { entregas, actMs: Date.now(), actPor: YO.nombre } : { nombre: q.nombre.toUpperCase(), area: q.area || '', empresa: LISTAS.empresas[0]?.nombre || '', estado: 'ACTIVO', cargo: '', entregas, actMs: Date.now(), actPor: YO.nombre };
+      lote.set(doc(db, 'personal', q.dni), datos, { merge: true });
+      PERSONAL.set(q.dni, { dni: q.dni, ...per, ...datos }); q.per = PERSONAL.get(q.dni);
+      if (++n % 400 === 0) { await lote.commit(); lote = writeBatch(db); }
+    }
+    if (n % 400) await lote.commit();
+    if (prod) await recalcularProducto(prod.id); // deja bien el costo (promedio o PEPS) y el stock
+    $('dUtil').close();
+    toast(`“${nombreUtil}” registrado a ${n} trabajador${n > 1 ? 'es' : ''}${prod ? ` y descontado del kardex (${nq(base.cant * n)} ${prod.unidad})` : ''}.${sinDni.length ? ` ${sinDni.length} sin DNI válido no se registraron.` : ''}`);
+    pintarListaCargo(); mostrarCargo(gSel);
+  } catch (err) { $('utMsg').textContent = errorTexto(err) + (String(err?.code || '').includes('permission') ? ' (solo ADMIN y RR. HH. pueden registrar entregas)' : ''); }
+  ocupado(b, false);
+});
+$('gAvisos').addEventListener('click', async e => {
+  const b = e.target.closest('[data-gdel]'); if (!b) return;
+  const x = gLista.find(y => y.key === gSel), per = x && PERSONAL.get(x.dni); if (!per) return;
+  const ent = (per.entregas || []).find(y => y.id === b.dataset.gdel); if (!ent) return;
+  if (!confirm(`¿Quitar la entrega de ${ent.n} del ${fmtF(ent.fecha)}?${ent.movId ? '\n\nTambién se borrará su salida del kardex y el stock volverá.' : ''}`)) return;
+  try {
+    const entregas = (per.entregas || []).filter(y => y.id !== ent.id);
+    await updateDoc(doc(db, 'personal', x.dni), { entregas, actMs: Date.now(), actPor: YO.nombre });
+    if (ent.movId) { await deleteDoc(doc(db, 'movimientos', ent.movId)); if (ent.prodId) await recalcularProducto(ent.prodId); }
+    per.entregas = entregas; toast('Entrega quitada.'); pintarListaCargo(); mostrarCargo(gSel);
+  } catch (err) { toast(errorTexto(err), true); }
+});
 $('gTodos').addEventListener('click', () => {
-  const l = filtrarCargo(); if (!l.length) return;
+  const ver = $('gVer').value; // con “solo adicionales” u “hoy” se imprimen solo quienes tienen esas entregas
+  const l = filtrarCargo().filter(x => ver === 'TODO' || extrasDe(x).some(e => ver !== 'HOY' || e.fecha === hoyISO()));
+  if (!l.length) return toast(ver === 'HOY' ? 'Nadie de la lista tiene entregas registradas hoy.' : 'Nadie de la lista tiene entregas adicionales.', true);
   $('gHojas').innerHTML = l.map(hojaCargo).join(''); $('gAvisos').innerHTML = '';
   setTimeout(() => { window.print(); if (gSel) mostrarCargo(gSel); else $('gHojas').innerHTML = ''; }, 300);
 });
